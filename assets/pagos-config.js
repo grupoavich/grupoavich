@@ -8,8 +8,8 @@ window.AVICH_PAGOS = {
   // Polar (pagos con tarjeta, merchant of record). Pon activo: true SOLO cuando el webhook y las variables POLAR_* estén probados.
   // Con activo:false los botones siguen yendo a WhatsApp.
   polar: {
-    activo: true,
-    planes: ['personal_mensual', 'personal_anual', 'empresarial_mensual', 'empresarial_anual']
+    activo: false,
+    planes: ['personal_mensual', 'personal_anual', 'empresarial_mensual', 'empresarial_anual', 'sis_personal_mensual', 'sis_personal_vitalicio', 'sis_empresa_mensual', 'sis_empresa_vitalicio']
   },
   entorno: 'sandbox',      // 'sandbox' para pruebas, 'production' cuando Paddle apruebe tu cuenta
   tokenCliente: '',        // Paddle > Developer Tools > Authentication > Client-side token (test_... o live_...)
