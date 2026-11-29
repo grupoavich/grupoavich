@@ -7,6 +7,7 @@ import { enviar, correoEnlace } from '../_lib/correo.js';
 import { enlaceDescarga } from '../_lib/r2.js';
 import * as R3 from '../_lib/release3d.js';
 import { api } from '../_lib/paddle.js';
+import { urlPortal } from '../_lib/polar.js';
 
 function mismoOrigen(request) { // defensa extra contra CSRF en POST
   const o = request.headers.get('origin');
@@ -75,11 +76,16 @@ export async function onRequest({ request, env }) {
       return new Response(null, { status: 302, headers: { Location: u, 'Cache-Control': 'no-store' } });
     }
 
-    if (accion === 'portal') { // portal de Paddle: cambiar tarjeta, cancelar, facturas
+    if (accion === 'portal') { // portal de pagos: cambiar tarjeta, cancelar, facturas (Polar; las licencias antiguas de Paddle usan el de Paddle)
       const lic = lics.find((l) => l.suscripcion && l.cliente);
       if (!lic) return json({ ok: false, motivo: 'sin_suscripcion' }, 404);
-      const d = await api(env, 'POST', `/customers/${encodeURIComponent(lic.cliente)}/portal-sessions`, { subscription_ids: lics.filter((l) => l.suscripcion).map((l) => l.suscripcion) });
-      const enlace = d && d.urls && d.urls.general && d.urls.general.overview;
+      let enlace;
+      if (/^ctm_/.test(lic.cliente)) {
+        const d = await api(env, 'POST', `/customers/${encodeURIComponent(lic.cliente)}/portal-sessions`, { subscription_ids: lics.filter((l) => l.suscripcion).map((l) => l.suscripcion) });
+        enlace = d && d.urls && d.urls.general && d.urls.general.overview;
+      } else {
+        enlace = await urlPortal(env, lic.cliente, baseUrl(env, request) + '/mi-cuenta/');
+      }
       return enlace ? json({ ok: true, url: enlace }) : json({ ok: false, motivo: 'portal_no_disponible' }, 502);
     }
 

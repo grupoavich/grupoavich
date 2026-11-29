@@ -5,6 +5,12 @@ window.AVICH_PAGOS = {
   // Mientras esté lleno, los botones "Comprar" abren WhatsApp con un mensaje ya escrito (salvo los planes que tengan checkout de Paddle configurado).
   // Si está vacío, los botones siguen abriendo el correo de contacto.
   whatsapp: '51945567825',
+  // Polar (pagos con tarjeta, merchant of record). Pon activo: true SOLO cuando el webhook y las variables POLAR_* estén probados.
+  // Con activo:false los botones siguen yendo a WhatsApp.
+  polar: {
+    activo: false,
+    planes: ['personal_mensual', 'personal_anual', 'empresarial_mensual', 'empresarial_anual']
+  },
   entorno: 'sandbox',      // 'sandbox' para pruebas, 'production' cuando Paddle apruebe tu cuenta
   tokenCliente: '',        // Paddle > Developer Tools > Authentication > Client-side token (test_... o live_...)
   precios: {               // Paddle > Catalog > Prices: los IDs "pri_..."

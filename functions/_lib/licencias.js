@@ -8,16 +8,33 @@ export const FUTURO_LEJANO = Date.UTC(2099, 11, 31); // "vitalicio": la licencia
 // Planes: clave interna -> límite de equipos. Los price_id de Paddle vienen de variables de entorno.
 // producto: '3d' (AVICH 3D) o 'sistemas' (AVICH Sistemas). periodo 'vitalicio' = pago único.
 export const PLANES = {
-  personal_mensual:    { producto: '3d', plan: 'Personal',    periodo: 'mensual', maxEquipos: 1, env: 'PADDLE_PRICE_PERSONAL_MENSUAL' },
-  personal_anual:      { producto: '3d', plan: 'Personal',    periodo: 'anual',   maxEquipos: 1, env: 'PADDLE_PRICE_PERSONAL_ANUAL' },
-  empresarial_mensual: { producto: '3d', plan: 'Empresarial', periodo: 'mensual', maxEquipos: 5, env: 'PADDLE_PRICE_EMPRESARIAL_MENSUAL' },
-  empresarial_anual:   { producto: '3d', plan: 'Empresarial', periodo: 'anual',   maxEquipos: 6, env: 'PADDLE_PRICE_EMPRESARIAL_ANUAL' },
+  personal_mensual:    { producto: '3d', polar: 'b96ec577-6840-4051-b969-10f1b103dbed', plan: 'Personal',    periodo: 'mensual', maxEquipos: 1, env: 'PADDLE_PRICE_PERSONAL_MENSUAL' },
+  personal_anual:      { producto: '3d', polar: '9d9a959d-54cd-4715-9f28-eb9a64a04131', plan: 'Personal',    periodo: 'anual',   maxEquipos: 1, env: 'PADDLE_PRICE_PERSONAL_ANUAL' },
+  empresarial_mensual: { producto: '3d', polar: 'd0a69984-8e71-4d82-9097-716979dd5698', plan: 'Empresarial', periodo: 'mensual', maxEquipos: 5, env: 'PADDLE_PRICE_EMPRESARIAL_MENSUAL' },
+  empresarial_anual:   { producto: '3d', polar: '4295135b-4036-4abc-acce-1488c94b0b29', plan: 'Empresarial', periodo: 'anual',   maxEquipos: 6, env: 'PADDLE_PRICE_EMPRESARIAL_ANUAL' },
   sis_personal_mensual:   { producto: 'sistemas', plan: 'Personal', periodo: 'mensual',   maxEquipos: 1,  env: 'PADDLE_PRICE_SIS_PERSONAL_MENSUAL' },
   sis_personal_vitalicio: { producto: 'sistemas', plan: 'Personal', periodo: 'vitalicio', maxEquipos: 1,  env: 'PADDLE_PRICE_SIS_PERSONAL_VITALICIO' },
   sis_empresa_mensual:    { producto: 'sistemas', plan: 'Empresa',  periodo: 'mensual',   maxEquipos: 6,  env: 'PADDLE_PRICE_SIS_EMPRESA_MENSUAL' },
   sis_empresa_vitalicio:  { producto: 'sistemas', plan: 'Empresa',  periodo: 'vitalicio', maxEquipos: 10, env: 'PADDLE_PRICE_SIS_EMPRESA_VITALICIO' },
 };
 export const productoDe = (lic) => (lic && lic.producto) || '3d';
+
+// Polar: cada plan es un producto distinto. El ID sale de la variable POLAR_PRODUCT_<PLAN> (p. ej. para el sandbox) o, si no existe, del ID fijo de arriba.
+export const idPolar = (env, planId) => {
+  const p = PLANES[planId];
+  return p ? (env['POLAR_PRODUCT_' + planId.toUpperCase()] || p.polar || '') : '';
+};
+
+// Producto de Polar ({ id, metadata }) -> plan. Primero por ID; si no coincide (p. ej. productos del sandbox) por metadata.plan.
+export function planPorProductoPolar(env, producto) {
+  if (!producto) return null;
+  for (const k of Object.keys(PLANES)) {
+    if (producto.id && idPolar(env, k) === producto.id) return Object.assign({ id: k }, PLANES[k]);
+  }
+  const m = producto.metadata && producto.metadata.plan;
+  if (m && PLANES[m]) return Object.assign({ id: m }, PLANES[m]);
+  return null;
+}
 
 export function planPorPrecio(env, priceId) {
   for (const k of Object.keys(PLANES)) {
