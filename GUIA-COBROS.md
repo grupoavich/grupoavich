@@ -149,3 +149,4 @@ node tools/licencias.mjs revocar AVICH-XXXX-XXXX-XXXX-XXXX
 - Si más adelante quieres precios regionales o impuestos distintos, se configuran en Paddle, no en el código.
 
 
+
