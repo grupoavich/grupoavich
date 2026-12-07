@@ -6,6 +6,7 @@ import { listar, guardar, borrar, guardarMiniatura, guardarSkp } from './_lib/al
 import { comprasDe, otorgar, revocar, claveLic } from './_lib/compras.js';
 import { validarMueble, MONEDAS_OK } from './_lib/validar.js';
 import { crearProducto } from './_lib/polar.js';
+import { CATEGORIAS, normalizar } from './_lib/categorias.js';
 
 const H = { 'Content-Type': 'application/json; charset=utf-8' };
 const j = (o, s) => new Response(JSON.stringify(o), { status: s || 200, headers: H });
@@ -21,12 +22,14 @@ export async function onRequest(context) {
   try { b = await request.json(); } catch (e) { return j({ ok: false, error: 'JSON inválido.' }, 400); }
   try {
     switch (b.accion) {
-      case 'entrar': return j({ ok: true, monedas: MONEDAS_OK });
+      case 'entrar': return j({ ok: true, monedas: MONEDAS_OK, categorias: CATEGORIAS });
       case 'listar': return j({ ok: true, muebles: await listar(env) });
       case 'guardar': {
         const m = b.mueble;
         const errores = validarMueble(m);
         if (errores.length) return j({ ok: false, errores });
+        Object.assign(m, normalizar(m.categoria, m.subcategoria));
+        const previo = (await listar(env)).find(x => x.id === m.id);   // si ya existía, es una edición
         let aviso = null;
         if (b.skp_b64) {   // mueble FIEL: archivo .skp con la geometría y atributos
           try {
@@ -34,11 +37,11 @@ export async function onRequest(context) {
             if (bytes.length > 60 * 1024 * 1024) return j({ ok: false, error: 'El .skp pesa más de 60 MB.' });
             await guardarSkp(env, m.id, bytes);
             m.tipo = 'skp';
+            m.actualizado = Date.now();   // la extensión vuelve a bajar el .skp si cambió
           } catch (e) { return j({ ok: false, error: 'No se pudo leer el .skp: ' + String(e.message || e) }); }
         }
         if (m.tipo === 'skp' && !b.skp_b64) {
-          const prev = (await listar(env)).find(x => x.id === m.id);   // actualizar datos sin resubir el .skp
-          if (!prev) return j({ ok: false, error: 'Es un mueble .skp pero no subiste el archivo .skp.' });
+          if (!previo) return j({ ok: false, error: 'Es un mueble .skp pero no subiste el archivo .skp.' });
         }
         if (b.miniatura_b64) {   // imagen del mueble (opcional)
           try {
@@ -48,6 +51,12 @@ export async function onRequest(context) {
             m.miniatura = new URL(request.url).origin + '/api/miniatura/' + m.id;
           } catch (e) { return j({ ok: false, error: 'No se pudo leer la imagen: ' + String(e.message || e) }); }
         }
+        if (previo && previo.polar_producto_id && (Number(previo.precio) !== Number(m.precio) || String(previo.moneda) !== String(m.moneda) || String(previo.nombre) !== String(m.nombre))) {
+          m.polar_producto_id = '';   // cambió precio, moneda o nombre: el producto de Polar se crea de nuevo con los datos nuevos
+        } else if (previo && previo.polar_producto_id && !m.polar_producto_id) {
+          m.polar_producto_id = previo.polar_producto_id;
+        }
+        if (previo && !m.miniatura && previo.miniatura) m.miniatura = previo.miniatura;
         if (Number(m.precio) > 0 && env.POLAR_ACCESS_TOKEN && !m.polar_producto_id) {
           try { m.polar_producto_id = await crearProducto(env, m); }
           catch (e) { aviso = 'Se guardó, pero no se pudo crear el producto en Polar: ' + String(e.message || e) + '. Puedes reintentar guardando otra vez.'; }
@@ -132,12 +141,15 @@ textarea{min-height:180px;font-family:ui-monospace,Consolas,monospace;font-size:
         <label>o pega el JSON del mueble</label>
         <textarea id="json" placeholder='{ "formato": 1, "id": "mi_mueble", "nombre": "Mi mueble", "parametros": [...], "piezas": [...] }'></textarea>
         <div class="cols">
-          <div><label>Categoría</label><input id="categoria" type="text" placeholder="Cocina, Closet…" list="cats"><datalist id="cats"></datalist></div>
-          <div><label>Precio (0 = gratis)</label><input id="precio" type="number" min="0" step="0.01" placeholder="0"></div>
+          <div><label>Categoría</label><select id="categoria"></select></div>
+          <div><label>Subcategoría</label><select id="subcategoria"></select></div>
           <div><label>Moneda</label><select id="moneda"></select></div>
         </div>
-        <label>Enlace de compra (a dónde manda «Comprar» en la extensión)</label>
-        <input id="comprar_url" type="text" placeholder="https://grupoavich.com/... o tu enlace de pago / WhatsApp">
+        <div class="cols" style="grid-template-columns:1fr 2fr">
+          <div><label>Precio (0 = gratis)</label><input id="precio" type="number" min="0" step="0.01" placeholder="0"></div>
+          <div><label>Enlace de compra (opcional)</label><input id="comprar_url" type="text" placeholder="https://… (si lo dejas vacío, el pago es automático con Polar)"></div>
+        </div>
+        <div id="editando" style="display:none;margin-top:10px;padding:8px 10px;border:1px solid #cdbff0;background:#f3edff;border-radius:7px;font-size:13px">Editando <b id="edit_nombre"></b> — <a href="#" id="cancelar_edit">cancelar edición</a></div>
         <div class="fila">
           <button id="validar" class="sec" type="button">Validar</button>
           <button id="guardar" type="button">Guardar en la biblioteca</button>
@@ -173,6 +185,7 @@ let TOKEN = sessionStorage.getItem('avich_admin_token') || '';
 let MUEBLES = [];
 let IMG_B64 = null, IMG_TIPO = null;
 let SKP_B64 = null;
+let CATS = [];
 const SIMB = { USD:'US$', PEN:'S/', EUR:'€', MXN:'MX$', COP:'COP$', CLP:'CLP$', ARS:'AR$' };
 function precioTxt(m){ return (Number(m.precio)>0) ? ((SIMB[m.moneda]||m.moneda||'US$')+' '+Number(m.precio)) : 'Gratis'; }
 
@@ -183,7 +196,15 @@ async function api(accion, extra){
   if (!r.ok && d.error) throw new Error(d.error);
   return d;
 }
-function mostrarPanel(d){ $('#acceso').style.display='none'; $('#panel').style.display='block';
+function llenarCats(cat,sub){ const sc=$('#categoria'); sc.innerHTML='<option value="">(elige una categoría)</option>'+CATS.map(c=>'<option>'+esc(c.nombre)+'</option>').join('');
+  if(cat && !CATS.some(c=>c.nombre===cat)) sc.insertAdjacentHTML('beforeend','<option>'+esc(cat)+'</option>');
+  sc.value=cat||''; llenarSubs(sub); }
+function llenarSubs(sub){ const c=CATS.find(x=>x.nombre===$('#categoria').value); const ss=$('#subcategoria');
+  const subs=c?c.subs:[]; ss.innerHTML='<option value="">(sin subcategoría)</option>'+subs.map(x=>'<option>'+esc(x)+'</option>').join('');
+  if(sub && !subs.includes(sub)) ss.insertAdjacentHTML('beforeend','<option>'+esc(sub)+'</option>');
+  ss.value=sub||''; }
+$('#categoria').addEventListener('change',()=>llenarSubs(''));
+function mostrarPanel(d){ $('#acceso').style.display='none'; $('#panel').style.display='block'; if(d&&d.categorias){CATS=d.categorias;} llenarCats('','');
   const sel=$('#moneda'); sel.innerHTML=''; (d&&d.monedas||['USD','PEN']).forEach(x=>{const o=document.createElement('option');o.value=x;o.textContent=x;sel.appendChild(o);});
   listar();
 }
@@ -200,9 +221,9 @@ $('#skp').addEventListener('change',e=>{const f=e.target.files[0];if(!f){SKP_B64
   const fr=new FileReader();fr.onload=()=>{const s=fr.result;const i=s.indexOf(',');SKP_B64=i>=0?s.slice(i+1):null;$('#skp_info').textContent='.skp listo ('+Math.round(f.size/1024)+' KB). Este mueble se guardará como FIEL.';};fr.readAsDataURL(f);});
 $('#imagen').addEventListener('change',e=>{const f=e.target.files[0];if(!f){IMG_B64=null;return;}IMG_TIPO=f.type||'image/png';const fr=new FileReader();fr.onload=()=>{const s=fr.result;const i=s.indexOf(',');IMG_B64=i>=0?s.slice(i+1):null;const p=$('#preview_img');p.src=s;p.style.display='block';};fr.readAsDataURL(f);});
 function leerMueble(){ const t=$('#json').value.trim(); if(!t) throw new Error('Pega el JSON o elige un archivo.'); try{return JSON.parse(t);}catch(e){throw new Error('El JSON no es válido: '+e.message);} }
-function autollenar(){ try{ const d=leerMueble(); if(d.categoria)$('#categoria').value=d.categoria; if(typeof d.precio==='number')$('#precio').value=d.precio; if(d.moneda)$('#moneda').value=d.moneda; if(d.comprar_url)$('#comprar_url').value=d.comprar_url; }catch(e){} }
+function autollenar(){ try{ const d=leerMueble(); if(d.categoria)llenarCats(d.categoria,d.subcategoria||''); if(typeof d.precio==='number')$('#precio').value=d.precio; if(d.moneda)$('#moneda').value=d.moneda; if(d.comprar_url)$('#comprar_url').value=d.comprar_url; }catch(e){} }
 function muebleConProducto(){ const d=leerMueble();
-  const cat=$('#categoria').value.trim(); if(cat)d.categoria=cat;
+  const cat=$('#categoria').value.trim(); if(cat)d.categoria=cat; d.subcategoria=$('#subcategoria').value.trim();
   const pr=$('#precio').value.trim(); if(pr!=='')d.precio=parseFloat(pr)||0;
   if(d.precio===undefined)d.precio=0;
   d.moneda=$('#moneda').value||'USD';
@@ -217,8 +238,6 @@ $('#refrescar').addEventListener('click',listar);
 async function listar(){ const ml=$('#msg_lista');ml.className='msg';ml.textContent='';
   try{ const d=await api('listar'); MUEBLES=d.muebles||[];
     // datalist de categorías + select de compras
-    const cats=[...new Set(MUEBLES.map(m=>m.categoria).filter(Boolean))].sort();
-    $('#cats').innerHTML=cats.map(c=>'<option value="'+esc(c)+'">').join('');
     $('#lic_mueble').innerHTML=MUEBLES.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.nombre||m.id)+' ('+precioTxt(m)+')</option>').join('')||'<option value="">(no hay muebles)</option>';
     const cont=$('#lista'); cont.innerHTML='';
     if(!MUEBLES.length){cont.innerHTML='<div class="vacio">Todavía no hay muebles.</div>';return;}
@@ -227,7 +246,9 @@ async function listar(){ const ml=$('#msg_lista');ml.className='msg';ml.textCont
       const h=document.createElement('div');h.className='cattit';h.textContent=cat;cont.appendChild(h);
       const ul=document.createElement('ul');ul.className='lista';
       grupos[cat].forEach(mb=>{ const li=document.createElement('li');
-        li.innerHTML='<strong>'+esc(mb.nombre||mb.id)+(mb.tipo==='skp'?' · FIEL':'')+'</strong><span>'+esc(mb.id)+'</span><span class="pre">'+esc(precioTxt(mb))+'</span>';
+        li.innerHTML='<strong>'+esc(mb.nombre||mb.id)+(mb.tipo==='skp'?' · FIEL':'')+'</strong><span>'+esc(mb.subcategoria||'')+'</span><span>'+esc(mb.id)+'</span><span class="pre">'+esc(precioTxt(mb))+'</span>';
+        const e=document.createElement('button');e.className='sec';e.style.cssText='padding:5px 10px;font-size:12px';e.textContent='Editar';
+        e.addEventListener('click',()=>editar(mb));li.appendChild(e);
         const b=document.createElement('button');b.className='peligro';b.textContent='Borrar';
         b.addEventListener('click',async()=>{if(!confirm('¿Borrar «'+(mb.nombre||mb.id)+'»?'))return;try{const r=await api('borrar',{id:mb.id});if(r.ok)listar();}catch(e){if(e.message!=='401'){ml.textContent=e.message;ml.className='msg error';}}});
         li.appendChild(b);ul.appendChild(li);
@@ -237,6 +258,14 @@ async function listar(){ const ml=$('#msg_lista');ml.className='msg';ml.textCont
   }catch(e){ if(e.message!=='401'){ml.textContent=e.message;ml.className='msg error';} }
 }
 
+function editar(mb){ $('#json').value=JSON.stringify(mb,null,2); llenarCats(mb.categoria||'',mb.subcategoria||'');
+  $('#precio').value=(typeof mb.precio==='number')?mb.precio:0; if(mb.moneda)$('#moneda').value=mb.moneda; $('#comprar_url').value=mb.comprar_url||'';
+  IMG_B64=null;$('#imagen').value='';SKP_B64=null;$('#skp').value='';
+  $('#skp_info').textContent=mb.tipo==='skp'?'Mueble FIEL: si no eliges otro .skp se conserva el actual.':'';
+  const p=$('#preview_img'); if(mb.miniatura){p.src=mb.miniatura;p.style.display='block';}else{p.style.display='none';}
+  $('#edit_nombre').textContent='«'+(mb.nombre||mb.id)+'» ('+mb.id+')'; $('#editando').style.display='block'; $('#msg_sub').textContent='Cambia lo que quieras y pulsa «Guardar en la biblioteca». El id no se cambia.'; $('#msg_sub').className='msg';
+  window.scrollTo({top:0,behavior:'smooth'}); }
+$('#cancelar_edit').addEventListener('click',e=>{e.preventDefault();$('#json').value='';$('#editando').style.display='none';$('#preview_img').style.display='none';llenarCats('','');$('#precio').value='';$('#comprar_url').value='';});
 $('#otorgar').addEventListener('click',async()=>{const m=$('#msg_compras');m.className='msg';
   const lic=$('#lic').value.trim(),id=$('#lic_mueble').value; if(!lic){m.textContent='Escribe la licencia del cliente.';m.className='msg error';return;}
   try{const r=await api('compras_otorgar',{licencia:lic,id});if(r.ok){m.textContent='Acceso dado. Ahora puede usar ese mueble.';m.className='msg ok';pintarCompras(r.ids);}}catch(e){if(e.message!=='401'){m.textContent=e.message;m.className='msg error';}}});

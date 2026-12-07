@@ -6,6 +6,7 @@ const MONEDAS = ['USD', 'PEN', 'EUR', 'MXN', 'COP', 'CLP', 'ARS'];
 
 export function validarProducto(d, err) {
   if (d.categoria !== undefined && (typeof d.categoria !== 'string' || d.categoria.length > 40)) err.push('«categoria» debe ser un texto de hasta 40 letras');
+  if (d.subcategoria !== undefined && (typeof d.subcategoria !== 'string' || d.subcategoria.length > 40)) err.push('«subcategoria» debe ser un texto de hasta 40 letras');
   if (d.descripcion !== undefined && typeof d.descripcion !== 'string') err.push('«descripcion» debe ser texto');
   if (d.precio !== undefined && (typeof d.precio !== 'number' || d.precio < 0 || !isFinite(d.precio))) err.push('«precio» debe ser un número de 0 o más (0 = gratis)');
   if (d.moneda !== undefined && !MONEDAS.includes(String(d.moneda))) err.push(`«moneda» debe ser una de: ${MONEDAS.join(', ')}`);

@@ -5,6 +5,7 @@
 // licencia lo compró. De los de pago no comprados se manda solo la ficha, sin datos para armarlo.
 import { listar } from '../_lib/almacen.js';
 import { comprasDe } from '../_lib/compras.js';
+import { CATEGORIAS, normalizar } from '../_lib/categorias.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -18,7 +19,7 @@ function medida(m, id) {
 }
 function ficha(m) {
   return {
-    id: m.id, nombre: m.nombre, categoria: m.categoria || '', descripcion: m.descripcion || '',
+    id: m.id, nombre: m.nombre, categoria: m.categoria || '', subcategoria: m.subcategoria || '', descripcion: m.descripcion || '',
     precio: Number(m.precio) || 0, moneda: m.moneda || 'USD', comprar_url: m.comprar_url || '', miniatura: m.miniatura || '',
     ancho: m.ancho || medida(m, 'ancho'), alto: m.alto || medida(m, 'alto'), fondo: m.fondo || medida(m, 'fondo'), comprado: false,
   };
@@ -30,7 +31,8 @@ export async function onRequest({ request, env }) {
   try {
     const todos = await listar(env);
     const compradas = await comprasDe(env, lic);
-    const muebles = todos.map(m => {
+    const muebles = todos.map(m0 => {
+      const m = Object.assign({}, m0, normalizar(m0.categoria, m0.subcategoria));
       const gratis = !(Number(m.precio) > 0);
       const comprado = gratis || compradas.includes(m.id);
       if (m.tipo === 'skp') {   // el .skp (geometría) se baja aparte y con licencia; aquí solo van los datos
@@ -39,7 +41,7 @@ export async function onRequest({ request, env }) {
       if (comprado) return Object.assign({}, m, { precio: Number(m.precio) || 0, moneda: m.moneda || 'USD', comprado: true });
       return ficha(m);
     });
-    return new Response(JSON.stringify({ muebles }), { headers: CORS });
+    return new Response(JSON.stringify({ muebles, categorias: CATEGORIAS }), { headers: CORS });
   } catch (e) {
     return new Response(JSON.stringify({ muebles: [], error: String(e.message || e) }), { status: 500, headers: CORS });
   }
