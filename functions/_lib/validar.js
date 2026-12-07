@@ -4,20 +4,29 @@ const TIPOS_PARAM = ['mm', 'entero', 'si_no', 'opcion', 'color'];
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MONEDAS = ['USD', 'PEN', 'EUR', 'MXN', 'COP', 'CLP', 'ARS'];
 
-export function validarMueble(d) {
-  const err = [];
-  if (typeof d !== 'object' || d === null || Array.isArray(d)) return ['el archivo no es un objeto JSON'];
-  if (d.formato !== 1) err.push(`formato no soportado (${JSON.stringify(d.formato)}); se espera 1`);
-  if (!/^[a-z0-9_-]{1,64}$/.test(String(d.id || ''))) err.push('falta el «id» o tiene caracteres no permitidos (usa a-z, 0-9, guion y guion bajo)');
-  if (!String(d.nombre || '').trim()) err.push('falta el «nombre»');
-
-  // --- Campos de producto (todos opcionales, pero si vienen deben estar bien) ---
+export function validarProducto(d, err) {
   if (d.categoria !== undefined && (typeof d.categoria !== 'string' || d.categoria.length > 40)) err.push('«categoria» debe ser un texto de hasta 40 letras');
   if (d.descripcion !== undefined && typeof d.descripcion !== 'string') err.push('«descripcion» debe ser texto');
   if (d.precio !== undefined && (typeof d.precio !== 'number' || d.precio < 0 || !isFinite(d.precio))) err.push('«precio» debe ser un número de 0 o más (0 = gratis)');
   if (d.moneda !== undefined && !MONEDAS.includes(String(d.moneda))) err.push(`«moneda» debe ser una de: ${MONEDAS.join(', ')}`);
   if (d.comprar_url !== undefined && d.comprar_url !== '' && !/^https:\/\//.test(String(d.comprar_url))) err.push('«comprar_url» debe empezar con https://');
+}
 
+export function validarMueble(d) {
+  const err = [];
+  if (typeof d !== 'object' || d === null || Array.isArray(d)) return ['el archivo no es un objeto JSON'];
+  if (!/^[a-z0-9_-]{1,64}$/.test(String(d.id || ''))) err.push('falta el «id» o tiene caracteres no permitidos (usa a-z, 0-9, guion y guion bajo)');
+  if (!String(d.nombre || '').trim()) err.push('falta el «nombre»');
+
+  // Mueble FIEL (.skp): solo datos de producto; la geometría va en el archivo .skp.
+  if (d.tipo === 'skp') {
+    validarProducto(d, err);
+    if (d.ancho !== undefined && typeof d.ancho !== 'number') err.push('«ancho» debe ser número');
+    return err;
+  }
+  if (d.formato !== 1) err.push(`formato no soportado (${JSON.stringify(d.formato)}); se espera 1`);
+
+  validarProducto(d, err);
   const modulo = d.motor === 'generador';
   const pars = Array.isArray(d.parametros) ? d.parametros : [];
   const ids = [];

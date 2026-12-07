@@ -42,6 +42,7 @@ export async function guardar(env, mueble) {
 export async function borrar(env, id) {
   await bucket(env).delete(`muebles/${id}.json`);
   try { await bucket(env).delete(`miniaturas/${id}`); } catch (e) { /* no tenía miniatura */ }
+  try { await bucket(env).delete(`skp/${id}.skp`); } catch (e) { /* no tenía .skp */ }
   await reconstruirIndice(env);
 }
 
@@ -51,4 +52,12 @@ export async function guardarMiniatura(env, id, bytes, tipo) {
 }
 export async function leerMiniatura(env, id) {
   return await bucket(env).get(`miniaturas/${id}`);
+}
+
+// --- archivo .skp del mueble fiel ---
+export async function guardarSkp(env, id, bytes) {
+  await bucket(env).put(`skp/${id}.skp`, bytes, { httpMetadata: { contentType: 'application/octet-stream' } });
+}
+export async function leerSkp(env, id) {
+  return await bucket(env).get(`skp/${id}.skp`);
 }

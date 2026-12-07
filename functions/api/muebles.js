@@ -20,7 +20,7 @@ function ficha(m) {
   return {
     id: m.id, nombre: m.nombre, categoria: m.categoria || '', descripcion: m.descripcion || '',
     precio: Number(m.precio) || 0, moneda: m.moneda || 'USD', comprar_url: m.comprar_url || '', miniatura: m.miniatura || '',
-    ancho: medida(m, 'ancho'), alto: medida(m, 'alto'), fondo: medida(m, 'fondo'), comprado: false,
+    ancho: m.ancho || medida(m, 'ancho'), alto: m.alto || medida(m, 'alto'), fondo: m.fondo || medida(m, 'fondo'), comprado: false,
   };
 }
 export async function onRequest({ request, env }) {
@@ -32,7 +32,11 @@ export async function onRequest({ request, env }) {
     const compradas = await comprasDe(env, lic);
     const muebles = todos.map(m => {
       const gratis = !(Number(m.precio) > 0);
-      if (gratis || compradas.includes(m.id)) return Object.assign({}, m, { precio: Number(m.precio) || 0, moneda: m.moneda || 'USD', comprado: true });
+      const comprado = gratis || compradas.includes(m.id);
+      if (m.tipo === 'skp') {   // el .skp (geometría) se baja aparte y con licencia; aquí solo van los datos
+        return Object.assign({}, m, { precio: Number(m.precio) || 0, moneda: m.moneda || 'USD', comprado });
+      }
+      if (comprado) return Object.assign({}, m, { precio: Number(m.precio) || 0, moneda: m.moneda || 'USD', comprado: true });
       return ficha(m);
     });
     return new Response(JSON.stringify({ muebles }), { headers: CORS });
