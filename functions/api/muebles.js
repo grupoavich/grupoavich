@@ -19,7 +19,7 @@ function medida(m, id) {
 function ficha(m) {
   return {
     id: m.id, nombre: m.nombre, categoria: m.categoria || '', descripcion: m.descripcion || '',
-    precio: Number(m.precio) || 0, moneda: m.moneda || 'USD', comprar_url: m.comprar_url || '',
+    precio: Number(m.precio) || 0, moneda: m.moneda || 'USD', comprar_url: m.comprar_url || '', miniatura: m.miniatura || '',
     ancho: medida(m, 'ancho'), alto: medida(m, 'alto'), fondo: medida(m, 'fondo'), comprado: false,
   };
 }

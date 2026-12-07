@@ -41,5 +41,14 @@ export async function guardar(env, mueble) {
 }
 export async function borrar(env, id) {
   await bucket(env).delete(`muebles/${id}.json`);
+  try { await bucket(env).delete(`miniaturas/${id}`); } catch (e) { /* no tenía miniatura */ }
   await reconstruirIndice(env);
+}
+
+// --- miniaturas (imagen de cada mueble) en R2: miniaturas/<id> ---
+export async function guardarMiniatura(env, id, bytes, tipo) {
+  await bucket(env).put(`miniaturas/${id}`, bytes, { httpMetadata: { contentType: tipo || 'image/png' } });
+}
+export async function leerMiniatura(env, id) {
+  return await bucket(env).get(`miniaturas/${id}`);
 }

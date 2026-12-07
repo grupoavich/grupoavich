@@ -2,7 +2,7 @@
 // GET  → página con pantalla de acceso.  POST → acciones con cabecera  x-admin-token: <ADMIN_TOKEN>
 //   entrar | listar | guardar{mueble} | borrar{id}
 //   compras_listar{licencia} | compras_otorgar{licencia,id} | compras_revocar{licencia,id}
-import { listar, guardar, borrar } from './_lib/almacen.js';
+import { listar, guardar, borrar, guardarMiniatura } from './_lib/almacen.js';
 import { comprasDe, otorgar, revocar, claveLic } from './_lib/compras.js';
 import { validarMueble, MONEDAS_OK } from './_lib/validar.js';
 import { crearProducto } from './_lib/polar.js';
@@ -28,8 +28,16 @@ export async function onRequest(context) {
         const errores = validarMueble(m);
         if (errores.length) return j({ ok: false, errores });
         let aviso = null;
+        if (b.miniatura_b64) {   // imagen del mueble (opcional)
+          try {
+            const bytes = Uint8Array.from(atob(String(b.miniatura_b64)), c => c.charCodeAt(0));
+            if (bytes.length > 3 * 1024 * 1024) return j({ ok: false, error: 'La miniatura pesa más de 3 MB; usa una imagen más liviana.' });
+            await guardarMiniatura(env, m.id, bytes, b.miniatura_tipo || 'image/png');
+            m.miniatura = new URL(request.url).origin + '/api/miniatura/' + m.id;
+          } catch (e) { return j({ ok: false, error: 'No se pudo leer la imagen: ' + String(e.message || e) }); }
+        }
         if (Number(m.precio) > 0 && env.POLAR_ACCESS_TOKEN && !m.polar_producto_id) {
-          try { m.polar_producto_id = await crearProducto(env, m); }   // cada mueble de pago se vuelve un producto de Polar, sin crearlo a mano
+          try { m.polar_producto_id = await crearProducto(env, m); }
           catch (e) { aviso = 'Se guardó, pero no se pudo crear el producto en Polar: ' + String(e.message || e) + '. Puedes reintentar guardando otra vez.'; }
         }
         await guardar(env, m);
@@ -103,6 +111,9 @@ textarea{min-height:180px;font-family:ui-monospace,Consolas,monospace;font-size:
         <h2>Subir o actualizar un mueble</h2>
         <label>Archivo .json (los parámetros y piezas del mueble)</label>
         <input type="file" id="archivo" accept="application/json,.json">
+        <label>Imagen / miniatura del mueble (opcional)</label>
+        <input type="file" id="imagen" accept="image/*">
+        <img id="preview_img" style="display:none;max-height:90px;margin-top:8px;border:1px solid var(--linea);border-radius:6px">
         <label>o pega el JSON del mueble</label>
         <textarea id="json" placeholder='{ "formato": 1, "id": "mi_mueble", "nombre": "Mi mueble", "parametros": [...], "piezas": [...] }'></textarea>
         <div class="cols">
@@ -145,6 +156,7 @@ textarea{min-height:180px;font-family:ui-monospace,Consolas,monospace;font-size:
 const $ = s => document.querySelector(s);
 let TOKEN = sessionStorage.getItem('avich_admin_token') || '';
 let MUEBLES = [];
+let IMG_B64 = null, IMG_TIPO = null;
 const SIMB = { USD:'US$', PEN:'S/', EUR:'€', MXN:'MX$', COP:'COP$', CLP:'CLP$', ARS:'AR$' };
 function precioTxt(m){ return (Number(m.precio)>0) ? ((SIMB[m.moneda]||m.moneda||'US$')+' '+Number(m.precio)) : 'Gratis'; }
 
@@ -168,6 +180,7 @@ $('#clave').addEventListener('keydown',e=>{if(e.key==='Enter')entrar($('#clave')
 $('#salir').addEventListener('click',()=>cerrarSesion(''));
 
 $('#archivo').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const fr=new FileReader();fr.onload=()=>{$('#json').value=fr.result;autollenar();};fr.readAsText(f);});
+$('#imagen').addEventListener('change',e=>{const f=e.target.files[0];if(!f){IMG_B64=null;return;}IMG_TIPO=f.type||'image/png';const fr=new FileReader();fr.onload=()=>{const s=fr.result;const i=s.indexOf(',');IMG_B64=i>=0?s.slice(i+1):null;const p=$('#preview_img');p.src=s;p.style.display='block';};fr.readAsDataURL(f);});
 function leerMueble(){ const t=$('#json').value.trim(); if(!t) throw new Error('Pega el JSON o elige un archivo.'); try{return JSON.parse(t);}catch(e){throw new Error('El JSON no es válido: '+e.message);} }
 function autollenar(){ try{ const d=leerMueble(); if(d.categoria)$('#categoria').value=d.categoria; if(typeof d.precio==='number')$('#precio').value=d.precio; if(d.moneda)$('#moneda').value=d.moneda; if(d.comprar_url)$('#comprar_url').value=d.comprar_url; }catch(e){} }
 function muebleConProducto(){ const d=leerMueble();
@@ -180,7 +193,7 @@ function muebleConProducto(){ const d=leerMueble();
 }
 $('#validar').addEventListener('click',()=>{const m=$('#msg_sub');m.className='msg';try{const d=muebleConProducto();m.textContent='JSON bien formado: «'+(d.nombre||d.id)+'» · '+precioTxt(d)+'. Pulsa Guardar.';m.className='msg ok';}catch(e){m.textContent=e.message;m.className='msg error';}});
 $('#guardar').addEventListener('click',async()=>{const m=$('#msg_sub');m.className='msg';let d;try{d=muebleConProducto();}catch(e){m.textContent=e.message;m.className='msg error';return;}
-  try{const r=await api('guardar',{mueble:d});if(r.ok){m.textContent=(r.aviso?r.aviso:'Guardado «'+(d.nombre||d.id)+'» ('+precioTxt(d)+').');m.className=r.aviso?'msg error':'msg ok';listar();}else{m.textContent='No se guardó:\\n- '+(r.errores||[r.error||'error']).join('\\n- ');m.className='msg error';}}catch(e){if(e.message!=='401'){m.textContent=e.message;m.className='msg error';}}});
+  try{const r=await api('guardar',{mueble:d,miniatura_b64:IMG_B64,miniatura_tipo:IMG_TIPO});if(r.ok){IMG_B64=null;$('#imagen').value='';m.textContent=(r.aviso?r.aviso:'Guardado «'+(d.nombre||d.id)+'» ('+precioTxt(d)+').');m.className=r.aviso?'msg error':'msg ok';listar();}else{m.textContent='No se guardó:\\n- '+(r.errores||[r.error||'error']).join('\\n- ');m.className='msg error';}}catch(e){if(e.message!=='401'){m.textContent=e.message;m.className='msg error';}}});
 
 $('#refrescar').addEventListener('click',listar);
 async function listar(){ const ml=$('#msg_lista');ml.className='msg';ml.textContent='';
