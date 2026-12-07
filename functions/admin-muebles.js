@@ -1,53 +1,57 @@
-// /admin-muebles — panel para subir, revisar y borrar muebles de la biblioteca.
-// GET  → sirve la página. Arranca con una pantalla de acceso: no muestra nada hasta meter la contraseña.
-// POST → acciones (cuerpo JSON) con la cabecera  x-admin-token: <ADMIN_TOKEN>
-//        { accion: 'entrar' }                       → { ok:true }  (solo verifica la contraseña)
-//        { accion: 'listar' }                       → { ok:true, muebles:[...] }
-//        { accion: 'guardar', mueble: {...} }        → { ok:true } | { ok:false, errores:[...] }
-//        { accion: 'borrar', id: '...' }             → { ok:true }
-// Configura en Cloudflare Pages:  variable ADMIN_TOKEN  y  binding R2  MUEBLES.
+// /admin-muebles — panel para subir muebles (como productos: categoría y precio), borrarlos y otorgar compras.
+// GET  → página con pantalla de acceso.  POST → acciones con cabecera  x-admin-token: <ADMIN_TOKEN>
+//   entrar | listar | guardar{mueble} | borrar{id}
+//   compras_listar{licencia} | compras_otorgar{licencia,id} | compras_revocar{licencia,id}
 import { listar, guardar, borrar } from './_lib/almacen.js';
-import { validarMueble } from './_lib/validar.js';
+import { comprasDe, otorgar, revocar, claveLic } from './_lib/compras.js';
+import { validarMueble, MONEDAS_OK } from './_lib/validar.js';
+import { crearProducto } from './_lib/polar.js';
 
-const JSONH = { 'Content-Type': 'application/json; charset=utf-8' };
+const H = { 'Content-Type': 'application/json; charset=utf-8' };
+const j = (o, s) => new Response(JSON.stringify(o), { status: s || 200, headers: H });
 
 export async function onRequest(context) {
   const { request, env } = context;
   if (request.method === 'GET') return new Response(PAGINA, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
   if (request.method !== 'POST') return new Response('Método no permitido', { status: 405 });
+  if (!env.ADMIN_TOKEN) return j({ ok: false, error: 'El servidor no tiene ADMIN_TOKEN. Agrégala en Cloudflare Pages → Settings → Variables y vuelve a desplegar.' }, 500);
+  if ((request.headers.get('x-admin-token') || '') !== env.ADMIN_TOKEN) return j({ ok: false, error: 'Contraseña incorrecta.' }, 401);
 
-  // Sin ADMIN_TOKEN configurado en el servidor, nada funciona (se avisa claro).
-  if (!env.ADMIN_TOKEN) {
-    return new Response(JSON.stringify({ ok: false, error: 'El servidor no tiene configurada la variable ADMIN_TOKEN. Agrégala en Cloudflare Pages → Settings → Variables, y vuelve a desplegar.' }), { status: 500, headers: JSONH });
-  }
-  const token = request.headers.get('x-admin-token') || '';
-  if (token !== env.ADMIN_TOKEN) {
-    return new Response(JSON.stringify({ ok: false, error: 'Contraseña incorrecta.' }), { status: 401, headers: JSONH });
-  }
-
-  let body;
-  try { body = await request.json(); } catch (e) { return new Response(JSON.stringify({ ok: false, error: 'JSON inválido.' }), { status: 400, headers: JSONH }); }
+  let b;
+  try { b = await request.json(); } catch (e) { return j({ ok: false, error: 'JSON inválido.' }, 400); }
   try {
-    if (body.accion === 'entrar') {
-      return new Response(JSON.stringify({ ok: true }), { headers: JSONH });
+    switch (b.accion) {
+      case 'entrar': return j({ ok: true, monedas: MONEDAS_OK });
+      case 'listar': return j({ ok: true, muebles: await listar(env) });
+      case 'guardar': {
+        const m = b.mueble;
+        const errores = validarMueble(m);
+        if (errores.length) return j({ ok: false, errores });
+        let aviso = null;
+        if (Number(m.precio) > 0 && env.POLAR_ACCESS_TOKEN && !m.polar_producto_id) {
+          try { m.polar_producto_id = await crearProducto(env, m); }   // cada mueble de pago se vuelve un producto de Polar, sin crearlo a mano
+          catch (e) { aviso = 'Se guardó, pero no se pudo crear el producto en Polar: ' + String(e.message || e) + '. Puedes reintentar guardando otra vez.'; }
+        }
+        await guardar(env, m);
+        return j({ ok: true, aviso });
+      }
+      case 'borrar':
+        if (!/^[a-z0-9_-]{1,64}$/.test(String(b.id || ''))) return j({ ok: false, error: 'id inválido' });
+        await borrar(env, b.id);
+        return j({ ok: true });
+      case 'compras_listar':
+        if (!claveLic(b.licencia)) return j({ ok: false, error: 'Escribe una licencia.' });
+        return j({ ok: true, ids: await comprasDe(env, b.licencia) });
+      case 'compras_otorgar':
+        if (!claveLic(b.licencia)) return j({ ok: false, error: 'Escribe una licencia.' });
+        return j({ ok: true, ids: await otorgar(env, b.licencia, String(b.id)) });
+      case 'compras_revocar':
+        if (!claveLic(b.licencia)) return j({ ok: false, error: 'Escribe una licencia.' });
+        return j({ ok: true, ids: await revocar(env, b.licencia, String(b.id)) });
+      default: return j({ ok: false, error: 'acción desconocida' }, 400);
     }
-    if (body.accion === 'listar') {
-      return new Response(JSON.stringify({ ok: true, muebles: await listar(env) }), { headers: JSONH });
-    }
-    if (body.accion === 'guardar') {
-      const errores = validarMueble(body.mueble);
-      if (errores.length) return new Response(JSON.stringify({ ok: false, errores }), { headers: JSONH });
-      await guardar(env, body.mueble);
-      return new Response(JSON.stringify({ ok: true }), { headers: JSONH });
-    }
-    if (body.accion === 'borrar') {
-      if (!/^[a-z0-9_-]{1,64}$/.test(String(body.id || ''))) return new Response(JSON.stringify({ ok: false, error: 'id inválido' }), { headers: JSONH });
-      await borrar(env, body.id);
-      return new Response(JSON.stringify({ ok: true }), { headers: JSONH });
-    }
-    return new Response(JSON.stringify({ ok: false, error: 'acción desconocida' }), { status: 400, headers: JSONH });
   } catch (e) {
-    return new Response(JSON.stringify({ ok: false, error: String(e.message || e) }), { status: 500, headers: JSONH });
+    return j({ ok: false, error: String(e.message || e) }, 500);
   }
 }
 
@@ -60,65 +64,78 @@ const PAGINA = `<!doctype html>
 button{border:0;border-radius:7px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer;background:var(--mor);color:#fff}
 button.sec{background:#fff;color:var(--navy);border:1px solid var(--linea)}
 button.peligro{background:#fff;color:var(--rojo);border:1px solid #e3b8b0;padding:5px 10px;font-size:12px}
-input[type=text],input[type=password],textarea{width:100%;border:1px solid var(--linea);border-radius:7px;padding:8px 10px;font:inherit;background:#fff}
-.msg{font-size:13px;min-height:18px;margin-top:8px}
-.msg.ok{color:var(--verde)} .msg.error{color:var(--rojo);white-space:pre-wrap}
-/* Pantalla de acceso */
+input,textarea,select{width:100%;border:1px solid var(--linea);border-radius:7px;padding:8px 10px;font:inherit;background:#fff}
+.msg{font-size:13px;min-height:18px;margin-top:8px}.msg.ok{color:var(--verde)}.msg.error{color:var(--rojo);white-space:pre-wrap}
 #acceso{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#faf8ff}
 #acceso .caja{background:#fff;border:1px solid var(--linea);border-radius:12px;padding:26px;width:340px;max-width:92vw;box-shadow:0 10px 30px rgba(31,36,64,.08)}
-#acceso h1{font-size:17px;margin:0 0 4px}
-#acceso p{color:var(--tenue);margin:0 0 16px;font-size:13px}
-#acceso input{margin-bottom:10px}
-#acceso button{width:100%}
-/* Panel */
+#acceso h1{font-size:17px;margin:0 0 4px}#acceso p{color:var(--tenue);margin:0 0 16px;font-size:13px}
+#acceso input{margin-bottom:10px}#acceso button{width:100%}
 #panel{display:none}
 header{padding:16px 22px;border-bottom:1px solid var(--linea);background:#fff;display:flex;align-items:center;gap:14px}
 header h1{font-size:18px;margin:0;flex:1}
-.wrap{max-width:1000px;margin:0 auto;padding:18px 22px;display:grid;grid-template-columns:1fr 1fr;gap:22px}
-@media(max-width:820px){.wrap{grid-template-columns:1fr}}
+.wrap{max-width:1100px;margin:0 auto;padding:18px 22px;display:grid;grid-template-columns:1fr 1fr;gap:22px}
+@media(max-width:860px){.wrap{grid-template-columns:1fr}}
 .card{background:#fff;border:1px solid var(--linea);border-radius:10px;padding:16px}
 .card h2{font-size:15px;margin:0 0 10px}
 label{display:block;font-size:12px;color:var(--tenue);margin:10px 0 4px}
-textarea{min-height:230px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;white-space:pre}
+textarea{min-height:180px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;white-space:pre}
 .fila{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.cols{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 .lista{list-style:none;padding:0;margin:0}
-.lista li{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--linea)}
-.lista li strong{flex:1}.lista li span{color:var(--tenue);font-size:12px}
+.lista li{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--linea)}
+.lista li strong{flex:1}.lista li .pre{color:var(--mor);font-weight:600;font-size:13px}.lista li span{color:var(--tenue);font-size:12px}
+.cattit{font-size:12px;font-weight:700;color:var(--tenue);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 2px}
 .vacio{color:var(--tenue);padding:10px 0}
 </style></head>
 <body>
-
-<div id="acceso">
-  <div class="caja">
-    <h1>Biblioteca de módulos</h1>
-    <p>Panel de administración. Escribe tu contraseña para entrar.</p>
-    <input id="clave" type="password" placeholder="Contraseña de administrador" autocomplete="current-password">
-    <button id="btn_entrar" type="button">Entrar</button>
-    <div class="msg error" id="msg_acceso"></div>
-  </div>
-</div>
+<div id="acceso"><div class="caja">
+  <h1>Biblioteca de módulos</h1><p>Panel de administración. Escribe tu contraseña para entrar.</p>
+  <input id="clave" type="password" placeholder="Contraseña de administrador" autocomplete="current-password">
+  <button id="btn_entrar" type="button">Entrar</button>
+  <div class="msg error" id="msg_acceso"></div>
+</div></div>
 
 <div id="panel">
-  <header><h1>Biblioteca de módulos · Admin</h1>
-    <button class="sec" id="salir" type="button">Salir</button>
-  </header>
+  <header><h1>Biblioteca de módulos · Admin</h1><button class="sec" id="salir" type="button">Salir</button></header>
   <div class="wrap">
-    <div class="card">
-      <h2>Subir o actualizar un mueble</h2>
-      <label>Archivo .json</label>
-      <input type="file" id="archivo" accept="application/json,.json">
-      <label>o pega el JSON del mueble</label>
-      <textarea id="json" placeholder='{ "formato": 1, "id": "mi_mueble", "nombre": "Mi mueble", "parametros": [...], "piezas": [...] }'></textarea>
-      <div class="fila">
-        <button id="validar" class="sec" type="button">Validar</button>
-        <button id="guardar" type="button">Guardar en la biblioteca</button>
+    <div>
+      <div class="card">
+        <h2>Subir o actualizar un mueble</h2>
+        <label>Archivo .json (los parámetros y piezas del mueble)</label>
+        <input type="file" id="archivo" accept="application/json,.json">
+        <label>o pega el JSON del mueble</label>
+        <textarea id="json" placeholder='{ "formato": 1, "id": "mi_mueble", "nombre": "Mi mueble", "parametros": [...], "piezas": [...] }'></textarea>
+        <div class="cols">
+          <div><label>Categoría</label><input id="categoria" type="text" placeholder="Cocina, Closet…" list="cats"><datalist id="cats"></datalist></div>
+          <div><label>Precio (0 = gratis)</label><input id="precio" type="number" min="0" step="0.01" placeholder="0"></div>
+          <div><label>Moneda</label><select id="moneda"></select></div>
+        </div>
+        <label>Enlace de compra (a dónde manda «Comprar» en la extensión)</label>
+        <input id="comprar_url" type="text" placeholder="https://grupoavich.com/... o tu enlace de pago / WhatsApp">
+        <div class="fila">
+          <button id="validar" class="sec" type="button">Validar</button>
+          <button id="guardar" type="button">Guardar en la biblioteca</button>
+        </div>
+        <div class="msg" id="msg_sub"></div>
       </div>
-      <div class="msg" id="msg_sub"></div>
+      <div class="card" style="margin-top:22px">
+        <h2>Compras de un cliente</h2>
+        <p style="color:var(--tenue);margin:0 0 6px;font-size:12.5px">Cuando alguien te pague un mueble de pago, dale acceso aquí con su licencia.</p>
+        <label>Licencia del cliente</label>
+        <input id="lic" type="text" placeholder="AVICH-XXXX-XXXX-XXXX-XXXX">
+        <div class="fila">
+          <select id="lic_mueble" style="flex:1"></select>
+          <button id="otorgar" type="button">Dar acceso</button>
+          <button id="ver_compras" class="sec" type="button">Ver sus compras</button>
+        </div>
+        <ul class="lista" id="compras"></ul>
+        <div class="msg" id="msg_compras"></div>
+      </div>
     </div>
     <div class="card">
       <h2>Muebles en la biblioteca</h2>
       <button id="refrescar" class="sec" type="button">Actualizar lista</button>
-      <ul class="lista" id="lista"></ul>
+      <div id="lista"></div>
       <div class="msg" id="msg_lista"></div>
     </div>
   </div>
@@ -127,80 +144,83 @@ textarea{min-height:230px;font-family:ui-monospace,Consolas,monospace;font-size:
 <script>
 const $ = s => document.querySelector(s);
 let TOKEN = sessionStorage.getItem('avich_admin_token') || '';
+let MUEBLES = [];
+const SIMB = { USD:'US$', PEN:'S/', EUR:'€', MXN:'MX$', COP:'COP$', CLP:'CLP$', ARS:'AR$' };
+function precioTxt(m){ return (Number(m.precio)>0) ? ((SIMB[m.moneda]||m.moneda||'US$')+' '+Number(m.precio)) : 'Gratis'; }
 
 async function api(accion, extra){
-  const r = await fetch(location.pathname, { method:'POST', headers:{'Content-Type':'application/json','x-admin-token':TOKEN}, body: JSON.stringify(Object.assign({accion}, extra||{})) });
-  let d = {}; try { d = await r.json(); } catch(e){}
-  if (r.status === 401) { cerrarSesion('Contraseña incorrecta. Vuelve a entrar.'); throw new Error('401'); }
+  const r = await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json','x-admin-token':TOKEN},body:JSON.stringify(Object.assign({accion},extra||{}))});
+  let d={}; try{ d=await r.json(); }catch(e){}
+  if (r.status===401){ cerrarSesion('Contraseña incorrecta.'); throw new Error('401'); }
   if (!r.ok && d.error) throw new Error(d.error);
   return d;
 }
-function mostrarPanel(){ $('#acceso').style.display='none'; $('#panel').style.display='block'; listar(); }
-function cerrarSesion(aviso){
-  TOKEN=''; sessionStorage.removeItem('avich_admin_token');
-  $('#panel').style.display='none'; $('#acceso').style.display='flex';
-  $('#clave').value=''; $('#msg_acceso').textContent = aviso || '';
+function mostrarPanel(d){ $('#acceso').style.display='none'; $('#panel').style.display='block';
+  const sel=$('#moneda'); sel.innerHTML=''; (d&&d.monedas||['USD','PEN']).forEach(x=>{const o=document.createElement('option');o.value=x;o.textContent=x;sel.appendChild(o);});
+  listar();
 }
-async function entrar(clave){
-  const m=$('#msg_acceso'); m.textContent='';
-  TOKEN = clave;
-  try {
-    await api('entrar');                 // solo verifica la contraseña
-    sessionStorage.setItem('avich_admin_token', TOKEN);
-    mostrarPanel();
-  } catch(e){
-    if (e.message !== '401'){ m.textContent = e.message; }
-    TOKEN='';
-  }
-}
-$('#btn_entrar').addEventListener('click', () => entrar($('#clave').value.trim()));
-$('#clave').addEventListener('keydown', e => { if(e.key==='Enter') entrar($('#clave').value.trim()); });
-$('#salir').addEventListener('click', () => cerrarSesion(''));
+function cerrarSesion(a){ TOKEN=''; sessionStorage.removeItem('avich_admin_token'); $('#panel').style.display='none'; $('#acceso').style.display='flex'; $('#clave').value=''; $('#msg_acceso').textContent=a||''; }
+async function entrar(clave){ const m=$('#msg_acceso'); m.textContent=''; TOKEN=clave;
+  try{ const d=await api('entrar'); sessionStorage.setItem('avich_admin_token',TOKEN); mostrarPanel(d); }
+  catch(e){ if(e.message!=='401') m.textContent=e.message; TOKEN=''; } }
+$('#btn_entrar').addEventListener('click',()=>entrar($('#clave').value.trim()));
+$('#clave').addEventListener('keydown',e=>{if(e.key==='Enter')entrar($('#clave').value.trim());});
+$('#salir').addEventListener('click',()=>cerrarSesion(''));
 
-$('#archivo').addEventListener('change', e => {
-  const f = e.target.files[0]; if (!f) return;
-  const fr = new FileReader(); fr.onload = () => { $('#json').value = fr.result; }; fr.readAsText(f);
-});
-function leerMueble(){
-  const txt = $('#json').value.trim();
-  if (!txt) throw new Error('Pega el JSON o elige un archivo.');
-  try { return JSON.parse(txt); } catch(e){ throw new Error('El JSON no es válido: ' + e.message); }
+$('#archivo').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const fr=new FileReader();fr.onload=()=>{$('#json').value=fr.result;autollenar();};fr.readAsText(f);});
+function leerMueble(){ const t=$('#json').value.trim(); if(!t) throw new Error('Pega el JSON o elige un archivo.'); try{return JSON.parse(t);}catch(e){throw new Error('El JSON no es válido: '+e.message);} }
+function autollenar(){ try{ const d=leerMueble(); if(d.categoria)$('#categoria').value=d.categoria; if(typeof d.precio==='number')$('#precio').value=d.precio; if(d.moneda)$('#moneda').value=d.moneda; if(d.comprar_url)$('#comprar_url').value=d.comprar_url; }catch(e){} }
+function muebleConProducto(){ const d=leerMueble();
+  const cat=$('#categoria').value.trim(); if(cat)d.categoria=cat;
+  const pr=$('#precio').value.trim(); if(pr!=='')d.precio=parseFloat(pr)||0;
+  if(d.precio===undefined)d.precio=0;
+  d.moneda=$('#moneda').value||'USD';
+  const url=$('#comprar_url').value.trim(); if(url)d.comprar_url=url;
+  return d;
 }
-$('#validar').addEventListener('click', () => {
-  const m = $('#msg_sub'); m.className='msg';
-  try { const d = leerMueble(); m.textContent = 'JSON bien formado: «' + (d.nombre||d.id||'?') + '». Pulsa Guardar (el servidor lo valida a fondo).'; m.className='msg ok'; }
-  catch(e){ m.textContent = e.message; m.className='msg error'; }
-});
-$('#guardar').addEventListener('click', async () => {
-  const m = $('#msg_sub'); m.className='msg';
-  let mueble; try { mueble = leerMueble(); } catch(e){ m.textContent=e.message; m.className='msg error'; return; }
-  try {
-    const d = await api('guardar', { mueble });
-    if (d.ok){ m.textContent='Guardado «'+(mueble.nombre||mueble.id)+'».'; m.className='msg ok'; listar(); }
-    else { m.textContent = 'No se guardó:\\n- ' + (d.errores||[d.error||'error']).join('\\n- '); m.className='msg error'; }
-  } catch(e){ if(e.message!=='401'){ m.textContent=e.message; m.className='msg error'; } }
-});
-$('#refrescar').addEventListener('click', listar);
-async function listar(){
-  const ml = $('#msg_lista'); ml.className='msg'; ml.textContent='';
-  try {
-    const d = await api('listar');
-    const ul = $('#lista'); ul.innerHTML='';
-    const ms = d.muebles||[];
-    if (!ms.length){ ul.innerHTML='<li class="vacio">Todavía no hay muebles.</li>'; return; }
-    ms.forEach(mb => {
-      const li = document.createElement('li');
-      const p = (mb.parametros||[]).length;
-      li.innerHTML = '<strong>'+esc(mb.nombre||mb.id)+'</strong><span>'+esc(mb.id)+' · '+p+' parámetros</span>';
-      const b = document.createElement('button'); b.className='peligro'; b.textContent='Borrar';
-      b.addEventListener('click', async () => { if(!confirm('¿Borrar «'+(mb.nombre||mb.id)+'»?')) return; try{ const r=await api('borrar',{id:mb.id}); if(r.ok) listar(); }catch(e){ if(e.message!=='401'){ ml.textContent=e.message; ml.className='msg error'; } } });
-      li.appendChild(b); ul.appendChild(li);
+$('#validar').addEventListener('click',()=>{const m=$('#msg_sub');m.className='msg';try{const d=muebleConProducto();m.textContent='JSON bien formado: «'+(d.nombre||d.id)+'» · '+precioTxt(d)+'. Pulsa Guardar.';m.className='msg ok';}catch(e){m.textContent=e.message;m.className='msg error';}});
+$('#guardar').addEventListener('click',async()=>{const m=$('#msg_sub');m.className='msg';let d;try{d=muebleConProducto();}catch(e){m.textContent=e.message;m.className='msg error';return;}
+  try{const r=await api('guardar',{mueble:d});if(r.ok){m.textContent=(r.aviso?r.aviso:'Guardado «'+(d.nombre||d.id)+'» ('+precioTxt(d)+').');m.className=r.aviso?'msg error':'msg ok';listar();}else{m.textContent='No se guardó:\\n- '+(r.errores||[r.error||'error']).join('\\n- ');m.className='msg error';}}catch(e){if(e.message!=='401'){m.textContent=e.message;m.className='msg error';}}});
+
+$('#refrescar').addEventListener('click',listar);
+async function listar(){ const ml=$('#msg_lista');ml.className='msg';ml.textContent='';
+  try{ const d=await api('listar'); MUEBLES=d.muebles||[];
+    // datalist de categorías + select de compras
+    const cats=[...new Set(MUEBLES.map(m=>m.categoria).filter(Boolean))].sort();
+    $('#cats').innerHTML=cats.map(c=>'<option value="'+esc(c)+'">').join('');
+    $('#lic_mueble').innerHTML=MUEBLES.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.nombre||m.id)+' ('+precioTxt(m)+')</option>').join('')||'<option value="">(no hay muebles)</option>';
+    const cont=$('#lista'); cont.innerHTML='';
+    if(!MUEBLES.length){cont.innerHTML='<div class="vacio">Todavía no hay muebles.</div>';return;}
+    const grupos={}; MUEBLES.forEach(m=>{(grupos[m.categoria||'Sin categoría']=grupos[m.categoria||'Sin categoría']||[]).push(m);});
+    Object.keys(grupos).sort().forEach(cat=>{
+      const h=document.createElement('div');h.className='cattit';h.textContent=cat;cont.appendChild(h);
+      const ul=document.createElement('ul');ul.className='lista';
+      grupos[cat].forEach(mb=>{ const li=document.createElement('li');
+        li.innerHTML='<strong>'+esc(mb.nombre||mb.id)+'</strong><span>'+esc(mb.id)+'</span><span class="pre">'+esc(precioTxt(mb))+'</span>';
+        const b=document.createElement('button');b.className='peligro';b.textContent='Borrar';
+        b.addEventListener('click',async()=>{if(!confirm('¿Borrar «'+(mb.nombre||mb.id)+'»?'))return;try{const r=await api('borrar',{id:mb.id});if(r.ok)listar();}catch(e){if(e.message!=='401'){ml.textContent=e.message;ml.className='msg error';}}});
+        li.appendChild(b);ul.appendChild(li);
+      });
+      cont.appendChild(ul);
     });
-  } catch(e){ if(e.message!=='401'){ ml.textContent=e.message; ml.className='msg error'; } }
+  }catch(e){ if(e.message!=='401'){ml.textContent=e.message;ml.className='msg error';} }
 }
-function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
-// Al abrir: si ya había una sesión en esta pestaña, se verifica; si no, se queda la pantalla de acceso.
-if (TOKEN) { entrar(TOKEN); }
+$('#otorgar').addEventListener('click',async()=>{const m=$('#msg_compras');m.className='msg';
+  const lic=$('#lic').value.trim(),id=$('#lic_mueble').value; if(!lic){m.textContent='Escribe la licencia del cliente.';m.className='msg error';return;}
+  try{const r=await api('compras_otorgar',{licencia:lic,id});if(r.ok){m.textContent='Acceso dado. Ahora puede usar ese mueble.';m.className='msg ok';pintarCompras(r.ids);}}catch(e){if(e.message!=='401'){m.textContent=e.message;m.className='msg error';}}});
+$('#ver_compras').addEventListener('click',async()=>{const m=$('#msg_compras');m.className='msg';m.textContent='';
+  const lic=$('#lic').value.trim(); if(!lic){m.textContent='Escribe la licencia.';m.className='msg error';return;}
+  try{const r=await api('compras_listar',{licencia:lic});pintarCompras(r.ids);}catch(e){if(e.message!=='401'){m.textContent=e.message;m.className='msg error';}}});
+function pintarCompras(ids){ const ul=$('#compras');ul.innerHTML='';
+  if(!ids||!ids.length){ul.innerHTML='<li class="vacio">Sin compras.</li>';return;}
+  ids.forEach(id=>{const mb=MUEBLES.find(x=>x.id===id)||{id};const li=document.createElement('li');
+    li.innerHTML='<strong>'+esc(mb.nombre||id)+'</strong><span>'+esc(id)+'</span>';
+    const b=document.createElement('button');b.className='peligro';b.textContent='Quitar';
+    b.addEventListener('click',async()=>{const lic=$('#lic').value.trim();try{const r=await api('compras_revocar',{licencia:lic,id});pintarCompras(r.ids);}catch(e){}});
+    li.appendChild(b);ul.appendChild(li);});
+}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+if(TOKEN){entrar(TOKEN);}
 </script>
 </body></html>`;

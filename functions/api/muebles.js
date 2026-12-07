@@ -1,9 +1,10 @@
-// POST /api/muebles  — la extensión Avich 3D pide aquí el catálogo de muebles de la biblioteca.
+// POST /api/muebles — la extensión Avich 3D pide el catálogo de la biblioteca.
 //   cuerpo:   { "licencia": "...", "instancia": "..." }
-//   responde: { "muebles": [ <mueble .json>, ... ] }
-// El cuerpo con la licencia se recibe para, más adelante, poder entregar muebles según el plan; por ahora
-// devuelve todo el catálogo. El contenido es SOLO datos (parámetros y fórmulas): nunca código.
+//   responde: { "muebles": [ ... ] }  cada uno con categoria, precio, moneda, comprar_url, comprado.
+// El contenido completo (parámetros y piezas) se entrega SOLO si el mueble es gratis (precio 0) o si esa
+// licencia lo compró. De los de pago no comprados se manda solo la ficha, sin datos para armarlo.
 import { listar } from '../_lib/almacen.js';
+import { comprasDe } from '../_lib/compras.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -11,12 +12,29 @@ const CORS = {
   'Access-Control-Allow-Headers': 'Content-Type',
   'Content-Type': 'application/json; charset=utf-8',
 };
-
-export async function onRequest(context) {
-  const { request, env } = context;
+function medida(m, id) {
+  const p = (m.parametros || []).find(x => x && x.id === id);
+  return p ? Number(p.def) || 0 : 0;
+}
+function ficha(m) {
+  return {
+    id: m.id, nombre: m.nombre, categoria: m.categoria || '', descripcion: m.descripcion || '',
+    precio: Number(m.precio) || 0, moneda: m.moneda || 'USD', comprar_url: m.comprar_url || '',
+    ancho: medida(m, 'ancho'), alto: medida(m, 'alto'), fondo: medida(m, 'fondo'), comprado: false,
+  };
+}
+export async function onRequest({ request, env }) {
   if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
+  let lic = '';
+  try { const b = await request.json(); lic = (b && b.licencia) || ''; } catch (e) { /* sin cuerpo: solo lo gratis */ }
   try {
-    const muebles = await listar(env);
+    const todos = await listar(env);
+    const compradas = await comprasDe(env, lic);
+    const muebles = todos.map(m => {
+      const gratis = !(Number(m.precio) > 0);
+      if (gratis || compradas.includes(m.id)) return Object.assign({}, m, { precio: Number(m.precio) || 0, moneda: m.moneda || 'USD', comprado: true });
+      return ficha(m);
+    });
     return new Response(JSON.stringify({ muebles }), { headers: CORS });
   } catch (e) {
     return new Response(JSON.stringify({ muebles: [], error: String(e.message || e) }), { status: 500, headers: CORS });

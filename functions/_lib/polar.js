@@ -56,3 +56,17 @@ export async function urlPortal(env, clienteId, volverA) {
   const d = await api(env, 'POST', '/v1/customer-sessions/', { customer_id: clienteId, return_url: volverA });
   return d && d.customer_portal_url;
 }
+
+// Crea un producto de pago único en Polar para un mueble (precio fijo). Devuelve el id del producto.
+// Así cada mueble de la biblioteca se vuelve un producto de Polar sin crearlo a mano.
+export async function crearProducto(env, m) {
+  const cuerpo = {
+    name: String(m.nombre || m.id),
+    recurring_interval: null, // pago único
+    prices: [{ amount_type: 'fixed', price_amount: Math.round(Number(m.precio) * 100), price_currency: String(m.moneda || 'USD').toLowerCase() }],
+    metadata: { tipo: 'mueble', mueble: String(m.id) },
+  };
+  if (env.POLAR_ORG_ID) cuerpo.organization_id = env.POLAR_ORG_ID;
+  const p = await api(env, 'POST', '/v1/products/', cuerpo);
+  return p.id;
+}
