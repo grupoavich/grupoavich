@@ -1,4 +1,4 @@
-// POST /api/admin?accion=login|logout|lista|diagnostico|subida|publicar|eliminar|avisos|subida_release|publicar_release|quitar_release|subida_3d|publicar_3d|quitar_3d|licencia_crear|licencia_ver|licencia_lista|licencia_extender|licencia_reactivar|licencia_equipos|licencia_revocar|licencia_quitar_equipo
+// POST /api/admin?accion=login|logout|lista|diagnostico|subida|publicar|eliminar|avisos|subida_release|publicar_release|quitar_release|subida_3d|publicar_3d|quitar_3d|licencia_crear|licencia_ver|licencia_lista|licencia_extender|licencia_reactivar|licencia_equipos|licencia_revocar|licencia_quitar_equipo|licencia_monedas_ver|licencia_monedas_ajustar
 // (todo menos login/logout pide sesión)
 import { leerJSON, json, ip } from '../_lib/sistemas/h.js';
 import { permitir } from '../_lib/sistemas/limite.js';
@@ -11,6 +11,8 @@ import { firmar, formaClave } from '../_lib/sistemas/firma.js';
 import { sha256hex } from '../_lib/cripto.js';
 import { redis } from '../_lib/redis.js';
 import * as L from '../_lib/licencias.js';
+import * as M from '../_lib/monedas.js';
+import { claveLic } from '../_lib/compras.js';
 
 const MAX_PRINCIPAL = 40 * 1024 * 1024, MAX_MINIATURA = 1024 * 1024;
 const MAX_HASH_SERVIDOR = 4 * 1024 * 1024;     // por encima de esto el navegador debe mandar la huella (ahorra CPU)
@@ -90,11 +92,34 @@ export async function onRequest({ request, env }) {
           for (const v of vals || []) { if (!v) continue; try { lics.push(JSON.parse(v)); } catch (e) { /* registro dañado: se omite */ } }
         }
         lics.sort((a, c) => (c.creada || 0) - (a.creada || 0));
-        return json({ ok: true, total: lics.length, licencias: lics.slice(0, 1000).map(vista) });
+        const pagina = lics.slice(0, 1000);
+        // Saldo de Avi Coins de cada fila (una sola consulta por tandas de 100, igual que las licencias)
+        const saldos = [];
+        for (let i = 0; i < pagina.length; i += 100) {
+          const ks = pagina.slice(i, i + 100).map((l) => 'monedas:' + (claveLic(l.clave) || '-'));
+          const vals = await redis(env, 'MGET', ...ks);
+          for (let j = 0; j < ks.length; j++) saldos.push(Math.max(0, Number(vals && vals[j]) || 0));
+        }
+        return json({ ok: true, total: lics.length, licencias: pagina.map((l, i) => Object.assign(vista(l), { monedas: saldos[i] })) });
       }
       const lic = await L.obtener(env, b.clave);
       if (!lic) return json({ error: 'no_existe' }, 404);
       if (accion === 'licencia_ver') return json({ ok: true, licencia: vista(lic) });
+      if (accion === 'licencia_monedas_ver' || accion === 'licencia_monedas_ajustar') {   // Avi Coins: ver saldo / cargar (+) o quitar (-)
+        let saldoNuevo = null;
+        if (accion === 'licencia_monedas_ajustar') {
+          const n = Number(b.cantidad);
+          if (!Number.isInteger(n) || n === 0 || Math.abs(n) > M.MAX_AJUSTE) return json({ error: 'cantidad_invalida', detalle: 'La cantidad debe ser un número entero distinto de 0 (negativo para quitar).' }, 400);
+          const nota = limpia(b.nota, 80);
+          if (n > 0) saldoNuevo = await M.agregar(env, lic.clave, n, { tipo: 'recarga', nota });
+          else {
+            const g = await M.gastar(env, lic.clave, -n, { tipo: 'ajuste', nota });
+            if (!g.ok) return json({ error: 'saldo_insuficiente', detalle: 'El saldo es ' + g.saldo + ' y no se pueden quitar ' + (-n) + '.', saldo: g.saldo }, 400);
+            saldoNuevo = g.saldo;
+          }
+        }
+        return json({ ok: true, clave: lic.clave, saldo: saldoNuevo !== null ? saldoNuevo : await M.saldo(env, lic.clave), movimientos: await M.movimientos(env, lic.clave, 15) });
+      }
       if (accion === 'licencia_extender') {   // suma días (o, en una vitalicia, de actualizaciones) y la deja activa
         const d = num(b.dias, 1, 3650);
         if (d === null) return json({ error: 'numeros_invalidos' }, 400);
