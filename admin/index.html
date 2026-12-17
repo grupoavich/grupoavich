@@ -42,6 +42,12 @@
   #msg.err{border-color:var(--red);color:#ffb4ab} #msg.ok{border-color:var(--teal);color:#9ff5e6}
   .centro{max-width:360px;margin:14vh auto}
   .oculto{display:none!important}
+  /* Ventana de Avi Coins */
+  #monModal{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.6);display:grid;place-items:center;padding:16px}
+  #monModal .caja{background:var(--panel);border:1px solid var(--line2);border-radius:var(--rad);padding:20px;width:100%;max-width:460px;max-height:90vh;overflow:auto;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+  #monModal .saldo{font-size:30px;font-weight:800;color:var(--teal2);line-height:1.1;margin:4px 0 2px}
+  #monModal .mov{display:flex;gap:10px;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+  #monModal .mov .mas{color:var(--teal2);font-weight:700} #monModal .mov .menos{color:var(--red);font-weight:700}
 
   /* Resumen */
   .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
@@ -223,7 +229,7 @@
         <div><label>Producto</label><select id="licFP"><option value="">Todos</option><option value="3d">AVICH 3D</option><option value="sistemas">AVICH Sistemas</option></select></div>
         <div><label>Estado</label><select id="licFE"><option value="">Todos</option><option value="vigente">Vigentes</option><option value="vence">Vencen en 7 días</option><option value="vencida">Vencidas</option><option value="revocada">Revocadas</option></select></div>
       </div>
-      <div class="tabla"><table id="licTabla" style="min-width:880px"><thead><tr><th>Cliente</th><th>Producto</th><th>Plan</th><th>Equipos</th><th>Vence</th><th>Estado</th><th></th></tr></thead><tbody id="licTbody"><tr><td colspan="7" class="hint">Cargando…</td></tr></tbody></table></div>
+      <div class="tabla"><table id="licTabla" style="min-width:960px"><thead><tr><th>Cliente</th><th>Producto</th><th>Plan</th><th>Equipos</th><th>Vence</th><th>Estado</th><th>Avi Coins</th><th></th></tr></thead><tbody id="licTbody"><tr><td colspan="8" class="hint">Cargando…</td></tr></tbody></table></div>
     </div>
 
     <div class="card">
@@ -281,6 +287,21 @@
     </div>
   </section>
 </main></div>
+<div id="monModal" class="oculto">
+  <div class="caja">
+    <h2>Avi Coins</h2>
+    <div class="hint" id="monCliente" style="margin:0"></div>
+    <div class="saldo" id="monSaldo">0</div>
+    <div class="hint" style="margin:0 0 4px">monedas de saldo</div>
+    <div class="row" style="grid-template-columns:1fr 2fr">
+      <div><label>Cantidad</label><input id="monCant" type="number" min="1" step="1" placeholder="100"></div>
+      <div><label>Nota (opcional)</label><input id="monNota" maxlength="80" placeholder="Yape 20/12, S/ 20"></div>
+    </div>
+    <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap"><button id="monCargar">Cargar monedas</button><button class="del" id="monQuitar">Quitar monedas</button><button class="sec" id="monCerrar" style="margin-left:auto">Cerrar</button></div>
+    <h3 style="margin-top:18px">Últimos movimientos</h3>
+    <div id="monMovs"><div class="hint">Cargando…</div></div>
+  </div>
+</div>
 <div id="msg"></div>
 <script src="/admin/jszip.min.js"></script>
 <script>
@@ -682,14 +703,14 @@ function pintarLics(){
   $('licTotal').textContent = '(' + lista.length + (lista.length!==LICS.length ? ' de '+LICS.length : '') + ')';
   $('licTbody').innerHTML = lista.length ? lista.map(function(l){
     var c = esc(l.clave);
-    return '<tr><td class="nom"><b>'+esc(l.email)+'</b><div class="hint" style="font-family:ui-monospace,monospace">'+c+'</div></td><td>'+prodTxt(l.producto)+'</td><td>'+esc(l.plan)+'</td><td>'+l.equipos.length+'/'+l.maxEquipos+'</td><td>'+esc(venceTxt(l))+'</td><td>'+etiquetaEstado(l)+'</td>'
-      + '<td style="white-space:nowrap"><button class="sec mini" onclick="licDetalle(\''+c+'\')">Detalle</button> <button class="sec mini" onclick="licMensajeDe(\''+c+'\')">Mensaje</button> <button class="sec mini" onclick="licExtender(\''+c+'\',30)">+30 d</button> <button class="sec mini" onclick="licExtender(\''+c+'\',365)">+1 año</button> '
+    return '<tr><td class="nom"><b>'+esc(l.email)+'</b><div class="hint" style="font-family:ui-monospace,monospace">'+c+'</div></td><td>'+prodTxt(l.producto)+'</td><td>'+esc(l.plan)+'</td><td>'+l.equipos.length+'/'+l.maxEquipos+'</td><td>'+esc(venceTxt(l))+'</td><td>'+etiquetaEstado(l)+'</td><td><b>'+Number(l.monedas||0)+'</b></td>'
+      + '<td style="white-space:nowrap"><button class="sec mini" onclick="monAbrir(\''+c+'\')">Monedas</button> <button class="sec mini" onclick="licDetalle(\''+c+'\')">Detalle</button> <button class="sec mini" onclick="licMensajeDe(\''+c+'\')">Mensaje</button> <button class="sec mini" onclick="licExtender(\''+c+'\',30)">+30 d</button> <button class="sec mini" onclick="licExtender(\''+c+'\',365)">+1 año</button> '
       + (l.estado==='revocada' ? '<button class="sec mini" onclick="licReactivar(\''+c+'\')">Reactivar</button>' : '<button class="del mini" onclick="licRevocar(\''+c+'\')">Revocar</button>')+'</td></tr>';
-  }).join('') : '<tr><td colspan="7" class="hint">'+(LICS.length?'Ninguna licencia coincide con los filtros.':'Todavía no hay licencias.')+'</td></tr>';
+  }).join('') : '<tr><td colspan="8" class="hint">'+(LICS.length?'Ninguna licencia coincide con los filtros.':'Todavía no hay licencias.')+'</td></tr>';
 }
 function cargarLics(){
   return api('licencia_lista',{}).then(function(r){
-    if(r.estado!==200){ $('licTbody').innerHTML='<tr><td colspan="7" class="hint">No se pudo cargar la lista ('+esc(r.json.error||r.estado)+').</td></tr>'; return; }
+    if(r.estado!==200){ $('licTbody').innerHTML='<tr><td colspan="8" class="hint">No se pudo cargar la lista ('+esc(r.json.error||r.estado)+').</td></tr>'; return; }
     LICS = r.json.licencias || []; pintarLics();
   });
 }
@@ -704,6 +725,48 @@ function licRevocar(c){ if(!confirm('¿Revocar esta licencia? El cliente dejará
 function licReactivar(c){ api('licencia_reactivar',{clave:c}).then(function(r){ if(r.estado===200){ aviso('Reactivada'); cargarLics(); } else aviso('No se pudo reactivar','err'); }); }
 function licQuitarEquipo(c,e){ if(!confirm('¿Quitar este equipo? El cliente podrá activar otro.')) return; api('licencia_quitar_equipo',{clave:c,equipo:e}).then(function(r){ licRes(r); cargarLics(); }); }
 function licCambiarEquipos(c){ api('licencia_equipos',{clave:c,maxEquipos:$('licNEq').value}).then(function(r){ if(licRes(r)) aviso('Equipos permitidos actualizados'); cargarLics(); }); }
+
+/* ── Avi Coins por licencia ── */
+var MON_CLAVE = '';
+function monPintar(j){
+  $('monSaldo').textContent = j.saldo;
+  var l = licPorClave(j.clave); if(l){ l.monedas = j.saldo; pintarLics(); }
+  var ms = j.movimientos || [];
+  $('monMovs').innerHTML = ms.length ? ms.map(function(m){
+    var n = Number(m.n)||0, que = m.tipo==='recarga' ? 'Carga' : m.tipo==='ajuste' ? 'Ajuste' : m.tipo==='compra' ? 'Compra' : (m.tipo||'Movimiento');
+    return '<div class="mov"><span>'+esc(new Date(m.t).toLocaleString('es-PE'))+' · '+esc(que)+(m.nota?' · '+esc(m.nota):'')+'</span><span><span class="'+(n>0?'mas':'menos')+'">'+(n>0?'+':'')+n+'</span> <span class="hint">→ '+Number(m.saldo)+'</span></span></div>';
+  }).join('') : '<div class="hint">Todavía no hay movimientos.</div>';
+}
+function monAbrir(c){
+  MON_CLAVE = c; var l = licPorClave(c);
+  $('monCliente').textContent = (l ? l.email + ' · ' : '') + c;
+  $('monSaldo').textContent = (l ? Number(l.monedas||0) : '…'); $('monCant').value = ''; $('monNota').value = '';
+  $('monMovs').innerHTML = '<div class="hint">Cargando…</div>';
+  $('monModal').classList.remove('oculto'); $('monCant').focus();
+  api('licencia_monedas_ver',{clave:c}).then(function(r){
+    if(c!==MON_CLAVE) return;
+    if(r.estado!==200){ $('monMovs').innerHTML = '<div class="hint">No se pudo leer el saldo ('+esc(r.json.error||r.estado)+').</div>'; return; }
+    monPintar(r.json);
+  });
+}
+function monCerrar(){ $('monModal').classList.add('oculto'); MON_CLAVE = ''; }
+function monAjustar(signo){
+  var n = parseInt($('monCant').value,10);
+  if(!(n>0)) return aviso('Escribe cuántas monedas (un número entero mayor que 0).','err');
+  var c = MON_CLAVE, l = licPorClave(c);
+  if(signo<0 && !confirm('¿Quitar '+n+' monedas a '+(l?l.email:c)+'?')) return;
+  $('monCargar').disabled = $('monQuitar').disabled = true;
+  api('licencia_monedas_ajustar',{clave:c,cantidad:signo*n,nota:$('monNota').value}).then(function(r){
+    if(r.estado!==200){ aviso(r.json.detalle||('No se pudo: '+(r.json.error||r.estado)),'err'); return; }
+    if(c===MON_CLAVE){ monPintar(r.json); $('monCant').value=''; $('monNota').value=''; }
+    aviso((signo>0?'Cargadas ':'Quitadas ')+n+' monedas ✓');
+  }).catch(function(e){ aviso(e.message,'err'); }).then(function(){ $('monCargar').disabled = $('monQuitar').disabled = false; });
+}
+$('monCargar').onclick = function(){ monAjustar(1); };
+$('monQuitar').onclick = function(){ monAjustar(-1); };
+$('monCerrar').onclick = monCerrar;
+$('monModal').onclick = function(e){ if(e.target===this) monCerrar(); };
+document.addEventListener('keydown', function(e){ if(e.key==='Escape' && !$('monModal').classList.contains('oculto')) monCerrar(); });
 
 $('licDur').onchange = function(){ $('licDiasBox').style.display = this.value==='otro' ? '' : 'none'; };
 $('btnLicCrear').onclick = function(){
