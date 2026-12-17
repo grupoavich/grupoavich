@@ -162,6 +162,20 @@ body{background:#F7F5F3}
       li.appendChild(d);li.appendChild(b);ul.appendChild(li)});
     eq.appendChild(ul);c.appendChild(eq);
 
+    if(!sis&&typeof l.monedas==='number'){
+      var mo=el('div','eq');mo.appendChild(el('h3',null,'Avi Coins: '+l.monedas));
+      mo.appendChild(el('p','meta','Las monedas sirven para comprar muebles de la biblioteca dentro de Avich 3D. No se devuelven ni se cambian por dinero. Para recargar, escríbenos por WhatsApp.'));
+      var rl=el('a','btn-s','Recargar por WhatsApp');rl.target='_blank';rl.rel='noopener';
+      rl.href='https://wa.me/51945567825?text='+encodeURIComponent('Hola, quiero recargar Avi Coins. Mi licencia es '+l.clave);
+      mo.appendChild(rl);
+      if(l.movimientos&&l.movimientos.length){var ml=el('ul');
+        l.movimientos.forEach(function(x){var li=el('li'),d=el('div');
+          var t=x.tipo==='compra'?'Compra: '+(x.nombre||x.mueble):(x.tipo==='recarga'?'Recarga':(x.tipo==='devolucion'?'Devolución':'Ajuste'));
+          d.appendChild(el('span',null,t));d.appendChild(el('small',null,fecha(x.t)));li.appendChild(d);
+          li.appendChild(el('span',null,(x.n>0?'+':'')+x.n));ml.appendChild(li)});
+        mo.appendChild(ml)}
+      c.appendChild(mo)}
+
     var acc=el('div','acc');
     if(l.vigente){var d=el('a','btn-m','Descargar '+prod+(!sis&&data.version?' '+data.version:''));d.href='/api/cuenta?accion=descargar'+(sis?'&producto=sistemas':'');acc.appendChild(d)}
     if(l.gestionable){var g=el('button','btn-s','Administrar suscripción');g.type='button';
