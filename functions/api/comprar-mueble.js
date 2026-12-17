@@ -6,6 +6,7 @@ import { json, leerJson, ipDe, limitar, baseUrl } from '../_lib/util.js';
 import { listar, unoPorId, guardar } from '../_lib/almacen.js';
 import { crearCheckout, crearProducto } from '../_lib/polar.js';
 import { claveLic } from '../_lib/compras.js';
+import { esMonedas } from '../_lib/monedas.js';
 
 export async function onRequest({ request, env }) {
   if (request.method !== 'POST') return json({ ok: false, motivo: 'metodo_no_permitido' }, 405);
@@ -17,9 +18,11 @@ export async function onRequest({ request, env }) {
     const id = String(b.mueble || '');
     const m = await unoPorId(env, id) || (await listar(env)).find(x => x.id === id);
     if (!m) return json({ ok: false, motivo: 'no_existe' }, 404);
+    if (esMonedas(m)) return json({ ok: false, motivo: 'usa_monedas', precio_monedas: Number(m.precio_monedas) });
     if (!(Number(m.precio) > 0)) return json({ ok: true, gratis: true });
 
-    if (!env.POLAR_ACCESS_TOKEN) {
+    // Los muebles NO se venden por Polar salvo que se active a propósito (MUEBLES_POLAR=1): Polar solo aprobó licencias de software.
+    if (env.MUEBLES_POLAR !== '1' || !env.POLAR_ACCESS_TOKEN) {
       return m.comprar_url ? json({ ok: true, url: m.comprar_url }) : json({ ok: false, motivo: 'pagos_no_configurados' }, 503);
     }
     if (!m.polar_producto_id) {

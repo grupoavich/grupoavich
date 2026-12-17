@@ -2,10 +2,13 @@
 // GET  → página con pantalla de acceso.  POST → acciones con cabecera  x-admin-token: <ADMIN_TOKEN>
 //   entrar | listar | guardar{mueble} | borrar{id}
 //   compras_listar{licencia} | compras_otorgar{licencia,id} | compras_revocar{licencia,id}
+//   monedas_ver{licencia} | monedas_ajustar{licencia,cantidad,nota}   (Avi Coins: saldo por licencia)
 import { listar, guardar, borrar, guardarMiniatura, guardarSkp } from './_lib/almacen.js';
 import { comprasDe, otorgar, revocar, claveLic } from './_lib/compras.js';
 import { validarMueble, MONEDAS_OK } from './_lib/validar.js';
 import { crearProducto } from './_lib/polar.js';
+import * as L from './_lib/licencias.js';
+import * as M from './_lib/monedas.js';
 import { CATEGORIAS, normalizar } from './_lib/categorias.js';
 
 const H = { 'Content-Type': 'application/json; charset=utf-8' };
@@ -57,7 +60,7 @@ export async function onRequest(context) {
           m.polar_producto_id = previo.polar_producto_id;
         }
         if (previo && !m.miniatura && previo.miniatura) m.miniatura = previo.miniatura;
-        if (Number(m.precio) > 0 && env.POLAR_ACCESS_TOKEN && !m.polar_producto_id) {
+        if (Number(m.precio) > 0 && env.MUEBLES_POLAR === '1' && env.POLAR_ACCESS_TOKEN && !m.polar_producto_id) {
           try { m.polar_producto_id = await crearProducto(env, m); }
           catch (e) { aviso = 'Se guardó, pero no se pudo crear el producto en Polar: ' + String(e.message || e) + '. Puedes reintentar guardando otra vez.'; }
         }
@@ -77,6 +80,25 @@ export async function onRequest(context) {
       case 'compras_revocar':
         if (!claveLic(b.licencia)) return j({ ok: false, error: 'Escribe una licencia.' });
         return j({ ok: true, ids: await revocar(env, b.licencia, String(b.id)) });
+      case 'monedas_ver':
+      case 'monedas_ajustar': {
+        if (!claveLic(b.licencia)) return j({ ok: false, error: 'Escribe una licencia.' });
+        const lic = await L.obtener(env, b.licencia);
+        if (!lic) return j({ ok: false, error: 'Esa licencia no existe. Revisa la clave.' });
+        let saldoNuevo = null;
+        if (b.accion === 'monedas_ajustar') {
+          const n = Number(b.cantidad);
+          if (!Number.isInteger(n) || n === 0 || Math.abs(n) > M.MAX_AJUSTE) return j({ ok: false, error: 'La cantidad debe ser un número entero distinto de 0 (negativo para quitar).' });
+          const nota = String(b.nota || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 80);
+          if (n > 0) saldoNuevo = await M.agregar(env, lic.clave, n, { tipo: 'recarga', nota });
+          else {
+            const g = await M.gastar(env, lic.clave, -n, { tipo: 'ajuste', nota });
+            if (!g.ok) return j({ ok: false, error: 'El saldo es ' + g.saldo + ' y no se pueden quitar ' + (-n) + '.' });
+            saldoNuevo = g.saldo;
+          }
+        }
+        return j({ ok: true, saldo: saldoNuevo !== null ? saldoNuevo : await M.saldo(env, lic.clave), cliente: { email: lic.email, plan: lic.plan, producto: L.productoDe(lic) }, movimientos: await M.movimientos(env, lic.clave, 15) });
+      }
       default: return j({ ok: false, error: 'acción desconocida' }, 400);
     }
   } catch (e) {
@@ -145,10 +167,12 @@ textarea{min-height:180px;font-family:ui-monospace,Consolas,monospace;font-size:
           <div><label>Subcategoría</label><select id="subcategoria"></select></div>
           <div><label>Moneda</label><select id="moneda"></select></div>
         </div>
-        <div class="cols" style="grid-template-columns:1fr 2fr">
-          <div><label>Precio (0 = gratis)</label><input id="precio" type="number" min="0" step="0.01" placeholder="0"></div>
-          <div><label>Enlace de compra (opcional)</label><input id="comprar_url" type="text" placeholder="https://… (si lo dejas vacío, el pago es automático con Polar)"></div>
+        <div class="cols" style="grid-template-columns:1fr 1fr 2fr">
+          <div><label>Precio en Avi Coins</label><input id="precio_monedas" type="number" min="0" step="1" placeholder="0"></div>
+          <div><label>Precio en dinero (0 = no)</label><input id="precio" type="number" min="0" step="0.01" placeholder="0"></div>
+          <div><label>Enlace de compra (opcional)</label><input id="comprar_url" type="text" placeholder="https://… (solo si vendes ese mueble en dinero)"></div>
         </div>
+        <div style="font-size:12px;color:var(--tenue);margin-top:4px">Gratis = los dos precios en 0. Si pones Avi Coins, el cliente lo compra desde Avich 3D con su saldo.</div>
         <div id="editando" style="display:none;margin-top:10px;padding:8px 10px;border:1px solid #cdbff0;background:#f3edff;border-radius:7px;font-size:13px">Editando <b id="edit_nombre"></b> — <a href="#" id="cancelar_edit">cancelar edición</a></div>
         <div class="fila">
           <button id="validar" class="sec" type="button">Validar</button>
@@ -168,6 +192,19 @@ textarea{min-height:180px;font-family:ui-monospace,Consolas,monospace;font-size:
         </div>
         <ul class="lista" id="compras"></ul>
         <div class="msg" id="msg_compras"></div>
+        <h2 style="margin-top:18px">Avi Coins de este cliente</h2>
+        <p style="color:var(--tenue);margin:0 0 6px;font-size:12.5px">Cuando te pague (Yape, PayPal…) y lo confirmes, cárgale las monedas a su licencia. Usa un número negativo para quitar.</p>
+        <div class="cols" style="grid-template-columns:1fr 2fr">
+          <div><label>Monedas</label><input id="mon_cant" type="number" step="1" placeholder="100"></div>
+          <div><label>Nota (opcional)</label><input id="mon_nota" type="text" maxlength="80" placeholder="Yape 20/12, paquete 100"></div>
+        </div>
+        <div class="fila">
+          <button id="mon_cargar" type="button">Cargar monedas</button>
+          <button id="mon_ver" class="sec" type="button">Ver saldo</button>
+        </div>
+        <div id="mon_saldo" style="margin-top:10px;font-weight:700;color:var(--mor)"></div>
+        <ul class="lista" id="mon_mov"></ul>
+        <div class="msg" id="msg_mon"></div>
       </div>
     </div>
     <div class="card">
@@ -187,7 +224,7 @@ let IMG_B64 = null, IMG_TIPO = null;
 let SKP_B64 = null;
 let CATS = [];
 const SIMB = { USD:'US$', PEN:'S/', EUR:'€', MXN:'MX$', COP:'COP$', CLP:'CLP$', ARS:'AR$' };
-function precioTxt(m){ return (Number(m.precio)>0) ? ((SIMB[m.moneda]||m.moneda||'US$')+' '+Number(m.precio)) : 'Gratis'; }
+function precioTxt(m){ const a=[]; if(Number(m.precio_monedas)>0)a.push(Number(m.precio_monedas)+' Avi Coins'); if(Number(m.precio)>0)a.push((SIMB[m.moneda]||m.moneda||'US$')+' '+Number(m.precio)); return a.length?a.join(' o '):'Gratis'; }
 
 async function api(accion, extra){
   const r = await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json','x-admin-token':TOKEN},body:JSON.stringify(Object.assign({accion},extra||{}))});
@@ -221,11 +258,12 @@ $('#skp').addEventListener('change',e=>{const f=e.target.files[0];if(!f){SKP_B64
   const fr=new FileReader();fr.onload=()=>{const s=fr.result;const i=s.indexOf(',');SKP_B64=i>=0?s.slice(i+1):null;$('#skp_info').textContent='.skp listo ('+Math.round(f.size/1024)+' KB). Este mueble se guardará como FIEL.';};fr.readAsDataURL(f);});
 $('#imagen').addEventListener('change',e=>{const f=e.target.files[0];if(!f){IMG_B64=null;return;}IMG_TIPO=f.type||'image/png';const fr=new FileReader();fr.onload=()=>{const s=fr.result;const i=s.indexOf(',');IMG_B64=i>=0?s.slice(i+1):null;const p=$('#preview_img');p.src=s;p.style.display='block';};fr.readAsDataURL(f);});
 function leerMueble(){ const t=$('#json').value.trim(); if(!t) throw new Error('Pega el JSON o elige un archivo.'); try{return JSON.parse(t);}catch(e){throw new Error('El JSON no es válido: '+e.message);} }
-function autollenar(){ try{ const d=leerMueble(); if(d.categoria)llenarCats(d.categoria,d.subcategoria||''); if(typeof d.precio==='number')$('#precio').value=d.precio; if(d.moneda)$('#moneda').value=d.moneda; if(d.comprar_url)$('#comprar_url').value=d.comprar_url; }catch(e){} }
+function autollenar(){ try{ const d=leerMueble(); if(d.categoria)llenarCats(d.categoria,d.subcategoria||''); if(typeof d.precio==='number')$('#precio').value=d.precio; if(typeof d.precio_monedas==='number')$('#precio_monedas').value=d.precio_monedas; if(d.moneda)$('#moneda').value=d.moneda; if(d.comprar_url)$('#comprar_url').value=d.comprar_url; }catch(e){} }
 function muebleConProducto(){ const d=leerMueble();
   const cat=$('#categoria').value.trim(); if(cat)d.categoria=cat; d.subcategoria=$('#subcategoria').value.trim();
   const pr=$('#precio').value.trim(); if(pr!=='')d.precio=parseFloat(pr)||0;
   if(d.precio===undefined)d.precio=0;
+  const pm=$('#precio_monedas').value.trim(); d.precio_monedas=pm===''?0:Math.max(0,Math.floor(Number(pm))||0);
   d.moneda=$('#moneda').value||'USD';
   const url=$('#comprar_url').value.trim(); if(url)d.comprar_url=url;
   return d;
@@ -259,13 +297,13 @@ async function listar(){ const ml=$('#msg_lista');ml.className='msg';ml.textCont
 }
 
 function editar(mb){ $('#json').value=JSON.stringify(mb,null,2); llenarCats(mb.categoria||'',mb.subcategoria||'');
-  $('#precio').value=(typeof mb.precio==='number')?mb.precio:0; if(mb.moneda)$('#moneda').value=mb.moneda; $('#comprar_url').value=mb.comprar_url||'';
+  $('#precio').value=(typeof mb.precio==='number')?mb.precio:0; $('#precio_monedas').value=(typeof mb.precio_monedas==='number')?mb.precio_monedas:0; if(mb.moneda)$('#moneda').value=mb.moneda; $('#comprar_url').value=mb.comprar_url||'';
   IMG_B64=null;$('#imagen').value='';SKP_B64=null;$('#skp').value='';
   $('#skp_info').textContent=mb.tipo==='skp'?'Mueble FIEL: si no eliges otro .skp se conserva el actual.':'';
   const p=$('#preview_img'); if(mb.miniatura){p.src=mb.miniatura;p.style.display='block';}else{p.style.display='none';}
   $('#edit_nombre').textContent='«'+(mb.nombre||mb.id)+'» ('+mb.id+')'; $('#editando').style.display='block'; $('#msg_sub').textContent='Cambia lo que quieras y pulsa «Guardar en la biblioteca». El id no se cambia.'; $('#msg_sub').className='msg';
   window.scrollTo({top:0,behavior:'smooth'}); }
-$('#cancelar_edit').addEventListener('click',e=>{e.preventDefault();$('#json').value='';$('#editando').style.display='none';$('#preview_img').style.display='none';llenarCats('','');$('#precio').value='';$('#comprar_url').value='';});
+$('#cancelar_edit').addEventListener('click',e=>{e.preventDefault();$('#json').value='';$('#editando').style.display='none';$('#preview_img').style.display='none';llenarCats('','');$('#precio').value='';$('#precio_monedas').value='';$('#comprar_url').value='';});
 $('#otorgar').addEventListener('click',async()=>{const m=$('#msg_compras');m.className='msg';
   const lic=$('#lic').value.trim(),id=$('#lic_mueble').value; if(!lic){m.textContent='Escribe la licencia del cliente.';m.className='msg error';return;}
   try{const r=await api('compras_otorgar',{licencia:lic,id});if(r.ok){m.textContent='Acceso dado. Ahora puede usar ese mueble.';m.className='msg ok';pintarCompras(r.ids);}}catch(e){if(e.message!=='401'){m.textContent=e.message;m.className='msg error';}}});
@@ -280,6 +318,22 @@ function pintarCompras(ids){ const ul=$('#compras');ul.innerHTML='';
     b.addEventListener('click',async()=>{const lic=$('#lic').value.trim();try{const r=await api('compras_revocar',{licencia:lic,id});pintarCompras(r.ids);}catch(e){}});
     li.appendChild(b);ul.appendChild(li);});
 }
+function pintarMonedas(r){ $('#mon_saldo').textContent='Saldo: '+r.saldo+' Avi Coins'+(r.cliente?' · '+(r.cliente.email||'')+' · '+(r.cliente.plan||''):'');
+  const ul=$('#mon_mov');ul.innerHTML='';
+  if(!r.movimientos||!r.movimientos.length){ul.innerHTML='<li class="vacio">Sin movimientos.</li>';return;}
+  r.movimientos.forEach(x=>{const li=document.createElement('li');const f=new Date(x.t).toLocaleString('es-PE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+    const txt=(x.tipo==='compra'?'Compra: '+(x.nombre||x.mueble):(x.tipo==='recarga'?'Recarga':(x.tipo==='devolucion'?'Devolución':'Ajuste')))+(x.nota?' · '+x.nota:'');
+    li.innerHTML='<strong>'+esc(txt)+'</strong><span>'+esc(f)+'</span><span class="pre">'+(x.n>0?'+':'')+esc(x.n)+'</span>';ul.appendChild(li);});
+}
+async function monedas(accion){const m=$('#msg_mon');m.className='msg';m.textContent='';
+  const lic=$('#lic').value.trim(); if(!lic){m.textContent='Escribe la licencia del cliente (arriba).';m.className='msg error';return;}
+  const extra={licencia:lic};
+  if(accion==='monedas_ajustar'){const n=parseInt($('#mon_cant').value,10); if(!n){m.textContent='Escribe cuántas monedas (negativo para quitar).';m.className='msg error';return;}
+    if(!confirm((n>0?'¿Cargar ':'¿Quitar ')+Math.abs(n)+' Avi Coins a '+lic+'?'))return; extra.cantidad=n; extra.nota=$('#mon_nota').value.trim();}
+  try{const r=await api(accion,extra); if(r.ok){pintarMonedas(r); if(accion==='monedas_ajustar'){$('#mon_cant').value='';$('#mon_nota').value='';m.textContent='Listo.';m.className='msg ok';}}else{m.textContent=r.error||'No se pudo.';m.className='msg error';}}
+  catch(e){if(e.message!=='401'){m.textContent=e.message;m.className='msg error';}}}
+$('#mon_cargar').addEventListener('click',()=>monedas('monedas_ajustar'));
+$('#mon_ver').addEventListener('click',()=>monedas('monedas_ver'));
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 if(TOKEN){entrar(TOKEN);}
 </script>

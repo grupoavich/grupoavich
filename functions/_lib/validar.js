@@ -9,6 +9,7 @@ export function validarProducto(d, err) {
   if (d.subcategoria !== undefined && (typeof d.subcategoria !== 'string' || d.subcategoria.length > 40)) err.push('«subcategoria» debe ser un texto de hasta 40 letras');
   if (d.descripcion !== undefined && typeof d.descripcion !== 'string') err.push('«descripcion» debe ser texto');
   if (d.precio !== undefined && (typeof d.precio !== 'number' || d.precio < 0 || !isFinite(d.precio))) err.push('«precio» debe ser un número de 0 o más (0 = gratis)');
+  if (d.precio_monedas !== undefined && (!Number.isInteger(d.precio_monedas) || d.precio_monedas < 0 || d.precio_monedas > 100000)) err.push('«precio_monedas» debe ser un número entero de 0 o más (0 = no se vende con monedas)');
   if (d.moneda !== undefined && !MONEDAS.includes(String(d.moneda))) err.push(`«moneda» debe ser una de: ${MONEDAS.join(', ')}`);
   if (d.comprar_url !== undefined && d.comprar_url !== '' && !/^https:\/\//.test(String(d.comprar_url))) err.push('«comprar_url» debe empezar con https://');
 }

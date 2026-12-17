@@ -5,6 +5,7 @@
 import { json, leerJson, ipDe, limitar } from '../_lib/util.js';
 import { unoPorId, leerSkp } from '../_lib/almacen.js';
 import { comprasDe, claveLic } from '../_lib/compras.js';
+import { esMonedas } from '../_lib/monedas.js';
 
 function b64(bytes) {
   let s = '';
@@ -21,7 +22,7 @@ export async function onRequest({ request, env }) {
     const id = String(b.mueble || '');
     const m = await unoPorId(env, id);
     if (!m) return json({ ok: false, motivo: 'no_existe' }, 404);
-    const gratis = !(Number(m.precio) > 0);
+    const gratis = !(Number(m.precio) > 0) && !esMonedas(m);
     if (!gratis) {
       const lic = claveLic(b.licencia);
       const compradas = lic ? await comprasDe(env, b.licencia) : [];

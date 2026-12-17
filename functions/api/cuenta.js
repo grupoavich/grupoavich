@@ -8,6 +8,7 @@ import { enlaceDescarga } from '../_lib/r2.js';
 import * as R3 from '../_lib/release3d.js';
 import { api } from '../_lib/paddle.js';
 import { urlPortal } from '../_lib/polar.js';
+import * as M from '../_lib/monedas.js';
 
 function mismoOrigen(request) { // defensa extra contra CSRF en POST
   const o = request.headers.get('origin');
@@ -53,7 +54,12 @@ export async function onRequest({ request, env }) {
     if (accion === 'datos') {
       const v3 = await R3.actual(env);
       return json({
-        ok: true, email, licencias: lics.map((l) => L.publica(env, l)),
+        ok: true, email,
+        licencias: await Promise.all(lics.map(async (l) => {   // Avi Coins: saldo y últimos movimientos (solo licencias de Avich 3D)
+          const p = L.publica(env, l);
+          if (L.productoDe(l) === '3d') { p.monedas = await M.saldo(env, l.clave); p.movimientos = await M.movimientos(env, l.clave, 8); }
+          return p;
+        })),
         version: v3.version || null, notas: v3.notas,
       });
     }
