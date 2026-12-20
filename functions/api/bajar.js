@@ -15,7 +15,7 @@ export async function onRequest({ request, env }) {
     const clave = new URL(request.url).searchParams.get('clave');
     const lic = clave ? await L.obtener(env, clave) : null;
     const ev = L.evaluar(env, lic);
-    if (!lic || !ev.valida) return texto('La clave no es válida o ya no está vigente. Escríbenos por WhatsApp.', 403);
+    if (!lic || !ev.valida) return texto('La clave no es válida o ya no está vigente. Escríbenos a grupoavich@gmail.com.', 403);
     if (L.productoDe(lic) === 'sistemas') return new Response(null, { status: 302, headers: { Location: '/api/instalador', 'Cache-Control': 'no-store' } });
     const v3 = await R3.actual(env);
     const u = await enlaceDescarga(env, v3.objeto, `avich_3d_${v3.version || 'ultima'}.rbz`);
