@@ -8,20 +8,20 @@
 <meta name="keywords" content="SketchUp carpintería, extensión muebles SketchUp, despiece melamina, generador de cocinas, closets SketchUp, CNC melamina, AVICH 3D">
 <link rel="icon" type="image/webp" href="../assets/logo.webp">
 <link rel="apple-touch-icon" href="../assets/logo.webp">
-<link rel="canonical" href="https://grupoavich.vercel.app/3d/">
+<link rel="canonical" href="https://grupoavich.com/3d/">
 <meta name="theme-color" content="#6C3BAA">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="es_ES">
 <meta property="og:site_name" content="Grupo AVICH">
 <meta property="og:title" content="AVICH 3D — Diseña, fabrica y arma muebles en SketchUp">
 <meta property="og:description" content="La extensión profesional de SketchUp para carpintería: genera cocinas y closets, arma estructuras en un clic, cajones, puertas, correderas, despiece y planos. Ya disponible.">
-<meta property="og:url" content="https://grupoavich.vercel.app/3d/">
-<meta property="og:image" content="https://grupoavich.vercel.app/assets/captura-3d-generador.webp">
+<meta property="og:url" content="https://grupoavich.com/3d/">
+<meta property="og:image" content="https://grupoavich.com/assets/captura-3d-generador.webp">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@GrupoAvich">
 <meta name="twitter:title" content="AVICH 3D — Diseña, fabrica y arma muebles en SketchUp">
 <meta name="twitter:description" content="Extensión profesional de SketchUp para carpintería y muebles. Ya disponible.">
-<meta name="twitter:image" content="https://grupoavich.vercel.app/assets/captura-3d-generador.webp">
+<meta name="twitter:image" content="https://grupoavich.com/assets/captura-3d-generador.webp">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -578,8 +578,8 @@
             <li>Actualizaciones mientras esté activa</li>
             <li>Soporte por correo</li>
           </ul>
-          <!-- Con Polar activado (assets/pagos-config.js) este botón abre el pago; si no, usa el correo -->
-          <a href="mailto:grupoavich@gmail.com?subject=Comprar%20AVICH%203D%20-%20Personal%20mensual%20(%246.99)" data-comprar="personal_mensual" class="plan-btn plan-btn-solid">Comprar</a>
+          <!-- Cada botón "Comprar" es un enlace a /api/comprar, que abre el checkout de Polar -->
+          <a href="/api/comprar?plan=personal_mensual" rel="nofollow" data-comprar="personal_mensual" class="plan-btn plan-btn-solid">Comprar</a>
         </div>
         <!-- Empresarial -->
         <div class="precio-card featured">
@@ -595,7 +595,7 @@
             <li>Actualizaciones mientras esté activa</li>
             <li>Soporte prioritario</li>
           </ul>
-          <a href="mailto:grupoavich@gmail.com?subject=Comprar%20AVICH%203D%20-%20Empresarial%20mensual%20(%2429.99)" data-comprar="empresarial_mensual" class="plan-btn plan-btn-solid">Comprar</a>
+          <a href="/api/comprar?plan=empresarial_mensual" rel="nofollow" data-comprar="empresarial_mensual" class="plan-btn plan-btn-solid">Comprar</a>
         </div>
         <!-- Personalizado -->
         <div class="precio-card custom">
@@ -632,7 +632,7 @@
             <li>Actualizaciones durante el año</li>
             <li>Soporte por correo</li>
           </ul>
-          <a href="mailto:grupoavich@gmail.com?subject=Comprar%20AVICH%203D%20-%20Personal%20anual%20(%2460.99)" data-comprar="personal_anual" class="plan-btn plan-btn-solid">Comprar</a>
+          <a href="/api/comprar?plan=personal_anual" rel="nofollow" data-comprar="personal_anual" class="plan-btn plan-btn-solid">Comprar</a>
         </div>
         <!-- Empresarial anual -->
         <div class="precio-card featured">
@@ -649,7 +649,7 @@
             <li>Actualizaciones durante el año</li>
             <li>Soporte prioritario</li>
           </ul>
-          <a href="mailto:grupoavich@gmail.com?subject=Comprar%20AVICH%203D%20-%20Empresarial%20anual%20(%24319.99)" data-comprar="empresarial_anual" class="plan-btn plan-btn-solid">Comprar</a>
+          <a href="/api/comprar?plan=empresarial_anual" rel="nofollow" data-comprar="empresarial_anual" class="plan-btn plan-btn-solid">Comprar</a>
         </div>
         <!-- Personalizado -->
         <div class="precio-card custom">
