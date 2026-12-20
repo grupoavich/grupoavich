@@ -7,7 +7,7 @@
 <meta name="description" content="Administra tus licencias de AVICH 3D: tu clave, tus equipos, descargas y suscripción.">
 <meta name="robots" content="noindex">
 <link rel="icon" type="image/webp" href="../assets/logo.webp">
-<link rel="canonical" href="https://grupoavich.vercel.app/mi-cuenta/">
+<link rel="canonical" href="https://grupoavich.com/mi-cuenta/">
 <meta name="theme-color" content="#6C3BAA">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../assets/styles.css">
@@ -164,10 +164,7 @@ body{background:#F7F5F3}
 
     if(!sis&&typeof l.monedas==='number'){
       var mo=el('div','eq');mo.appendChild(el('h3',null,'Avi Coins: '+l.monedas));
-      mo.appendChild(el('p','meta','Las monedas sirven para comprar muebles de la biblioteca dentro de Avich 3D. No se devuelven ni se cambian por dinero. Para recargar, escríbenos por WhatsApp.'));
-      var rl=el('a','btn-s','Recargar por WhatsApp');rl.target='_blank';rl.rel='noopener';
-      rl.href='https://wa.me/51945567825?text='+encodeURIComponent('Hola, quiero recargar Avi Coins. Mi licencia es '+l.clave);
-      mo.appendChild(rl);
+      mo.appendChild(el('p','meta','Las monedas sirven para comprar muebles de la biblioteca dentro de Avich 3D. No se devuelven ni se cambian por dinero. Para consultas sobre tus monedas, escríbenos a grupoavich@gmail.com.'));
       if(l.movimientos&&l.movimientos.length){var ml=el('ul');
         l.movimientos.forEach(function(x){var li=el('li'),d=el('div');
           var t=x.tipo==='compra'?'Compra: '+(x.nombre||x.mueble):(x.tipo==='recarga'?'Recarga':(x.tipo==='devolucion'?'Devolución':'Ajuste'));
