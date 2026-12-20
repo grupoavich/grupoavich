@@ -13,9 +13,9 @@ export const PLANES = {
   empresarial_mensual: { producto: '3d', polar: 'd0a69984-8e71-4d82-9097-716979dd5698', plan: 'Empresarial', periodo: 'mensual', maxEquipos: 5, env: 'PADDLE_PRICE_EMPRESARIAL_MENSUAL' },
   empresarial_anual:   { producto: '3d', polar: '4295135b-4036-4abc-acce-1488c94b0b29', plan: 'Empresarial', periodo: 'anual',   maxEquipos: 6, env: 'PADDLE_PRICE_EMPRESARIAL_ANUAL' },
   sis_personal_mensual:   { producto: 'sistemas', polar: 'da57fac1-6bad-46df-9a6c-25658d7cad05', plan: 'Personal', periodo: 'mensual',   maxEquipos: 1,  env: 'PADDLE_PRICE_SIS_PERSONAL_MENSUAL' },
-  sis_personal_vitalicio: { producto: 'sistemas', polar: '7d787fb5-26b0-4243-bab4-58e6b034c9dc', plan: 'Personal', periodo: 'vitalicio', maxEquipos: 1,  env: 'PADDLE_PRICE_SIS_PERSONAL_VITALICIO' },
+  sis_personal_vitalicio: { producto: 'sistemas', polar: '6ed76bef-588d-4646-820e-aa2065cfa57e', plan: 'Personal', periodo: 'vitalicio', maxEquipos: 1,  env: 'PADDLE_PRICE_SIS_PERSONAL_VITALICIO' },
   sis_empresa_mensual:    { producto: 'sistemas', polar: '9bbe53eb-d5b9-49e3-b20d-9e06e88b6950', plan: 'Empresa',  periodo: 'mensual',   maxEquipos: 6,  env: 'PADDLE_PRICE_SIS_EMPRESA_MENSUAL' },
-  sis_empresa_vitalicio:  { producto: 'sistemas', polar: '077208a1-02d1-4d86-bc69-98328344851a', plan: 'Empresa',  periodo: 'vitalicio', maxEquipos: 10, env: 'PADDLE_PRICE_SIS_EMPRESA_VITALICIO' },
+  sis_empresa_vitalicio:  { producto: 'sistemas', polar: '28560051-b90b-4fe6-a91f-306661c6949b', plan: 'Empresa',  periodo: 'vitalicio', maxEquipos: 10, env: 'PADDLE_PRICE_SIS_EMPRESA_VITALICIO' },
 };
 export const productoDe = (lic) => (lic && lic.producto) || '3d';
 
